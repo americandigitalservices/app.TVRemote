@@ -51,6 +51,7 @@ struct RemoteView: View {
         .frame(width: 292)
         .background(Color(red: 0.09, green: 0.09, blue: 0.11))
         .foregroundColor(.white)
+        .environment(\.colorScheme, .dark)
         .onAppear {
             installKeyHoldMonitor()
         }
