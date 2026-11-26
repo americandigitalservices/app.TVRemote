@@ -1,0 +1,675 @@
+import SwiftUI
+import AppKit
+
+struct RemoteView: View {
+    @ObservedObject var controller: RemoteController
+    var isFloatingWindow: Bool = false
+    var onToggleFloating: (() -> Void)? = nil
+
+    @State private var showDevicePicker = false
+    @State private var showAppLauncher = false
+    @State private var showKeyboardBar = false
+    @State private var textInput = ""
+    @State private var manualIP = ""
+    @State private var pinInput = ""
+    @State private var appSearch = ""
+    @State private var lastSwipeFeedback: String? = nil
+    @FocusState private var isTextFieldFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            headerBar
+            if let np = controller.nowPlaying, (np.title != nil || np.appName != nil) {
+                nowPlayingCard(np)
+            }
+            touchpadArea
+            primaryButtonsRow
+            mediaAndVolumeRow
+            if showKeyboardBar {
+                keyboardInputBar
+            }
+            footerBar
+        }
+        .padding(14)
+        .frame(width: 280)
+        .background(Color(red: 0.09, green: 0.09, blue: 0.11))
+        .foregroundColor(.white)
+        .focusable()
+        .onKeyPress { press in
+            guard !isTextFieldFocused, !controller.isPairingInProgress else { return .ignored }
+            switch press.key {
+            case .upArrow:
+                triggerDirection("up")
+                return .handled
+            case .downArrow:
+                triggerDirection("down")
+                return .handled
+            case .leftArrow:
+                triggerDirection("left")
+                return .handled
+            case .rightArrow:
+                triggerDirection("right")
+                return .handled
+            case .return:
+                triggerDirection("select")
+                return .handled
+            case .escape:
+                controller.sendCommand("menu")
+                return .handled
+            case .space:
+                controller.sendCommand("play_pause")
+                return .handled
+            default:
+                if press.characters == "+" || press.characters == "=" {
+                    controller.sendCommand("volume_up")
+                    return .handled
+                } else if press.characters == "-" {
+                    controller.sendCommand("volume_down")
+                    return .handled
+                }
+                return .ignored
+            }
+        }
+        .sheet(isPresented: $controller.isPairingInProgress) {
+            pairingSheet
+        }
+    }
+
+    // MARK: - Header
+
+    private var headerBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                showDevicePicker.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(controller.connectedDevice != nil ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(controller.connectedDevice?.name ?? "Select Apple TV")
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.08))
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showDevicePicker, arrowEdge: .bottom) {
+                devicePickerPopover
+            }
+
+            Spacer()
+
+            if let onToggleFloating {
+                Button {
+                    onToggleFloating()
+                } label: {
+                    Image(systemName: isFloatingWindow ? "menubar.arrow.up.rectangle" : "pip.enter")
+                        .font(.system(size: 13))
+                        .frame(width: 28, height: 28)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(isFloatingWindow ? "Close Floating Remote" : "Pop Out Floating Remote")
+            }
+
+            Menu {
+                Button("Wake Apple TV") { controller.sendCommand("turn_on") }
+                Button("Sleep Apple TV") { controller.sendCommand("turn_off") }
+            } label: {
+                Image(systemName: "power")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(Circle())
+            }
+            .menuStyle(.borderlessButton)
+            .frame(width: 28, height: 28)
+            .help("Power (Wake / Sleep)")
+        }
+    }
+
+    // MARK: - Now Playing
+
+    private func nowPlayingCard(_ np: NowPlayingInfo) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                if let b64 = np.artworkBase64,
+                   let data = Data(base64Encoded: b64),
+                   let nsImage = NSImage(data: data) {
+                    Image(nsImage: nsImage)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 40, height: 40)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                } else {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.white.opacity(0.08))
+                        .frame(width: 40, height: 40)
+                        .overlay(
+                            Image(systemName: "tv")
+                                .foregroundColor(.secondary)
+                        )
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(np.title ?? np.appName ?? "Now Playing")
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                    if let subtitle = np.artist ?? np.appName {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer()
+
+                if let state = np.deviceState {
+                    Text(state)
+                        .font(.system(size: 10, weight: .medium))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.white.opacity(0.1))
+                        .clipShape(Capsule())
+                }
+            }
+
+            if let pos = np.position, let total = np.totalTime, total > 0 {
+                VStack(spacing: 2) {
+                    Slider(
+                        value: Binding(
+                            get: { Double(min(pos, total)) },
+                            set: { controller.seek(to: Int($0)) }
+                        ),
+                        in: 0...Double(total)
+                    )
+                    .controlSize(.mini)
+                    HStack {
+                        Text(formatTime(pos))
+                        Spacer()
+                        Text(formatTime(total))
+                    }
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundColor(.secondary)
+                }
+            }
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func formatTime(_ seconds: Int) -> String {
+        let m = seconds / 60
+        let s = seconds % 60
+        return String(format: "%d:%02d", m, s)
+    }
+
+    // MARK: - Touchpad / D-Pad
+
+    private var touchpadArea: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 24)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.10), Color.white.opacity(0.05)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24)
+                        .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                )
+                .frame(height: 170)
+                .contentShape(RoundedRectangle(cornerRadius: 24))
+                .gesture(
+                    DragGesture(minimumDistance: 24)
+                        .onEnded { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            let dir: String
+                            if abs(dx) > abs(dy) {
+                                dir = dx > 0 ? "right" : "left"
+                            } else {
+                                dir = dy > 0 ? "down" : "up"
+                            }
+                            controller.sendSwipe(direction: dir)
+                            flashFeedback(dir)
+                        }
+                )
+
+            VStack(spacing: 0) {
+                dpadButton(symbol: "chevron.up", action: "up")
+                HStack(spacing: 0) {
+                    dpadButton(symbol: "chevron.left", action: "left")
+                    Button {
+                        triggerDirection("select")
+                    } label: {
+                        Circle()
+                            .fill(lastSwipeFeedback == "select" ? Color.white.opacity(0.28) : Color.white.opacity(0.12))
+                            .frame(width: 64, height: 64)
+                            .overlay(
+                                Circle()
+                                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    dpadButton(symbol: "chevron.right", action: "right")
+                }
+                dpadButton(symbol: "chevron.down", action: "down")
+            }
+        }
+    }
+
+    private func dpadButton(symbol: String, action: String) -> some View {
+        Button {
+            triggerDirection(action)
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(lastSwipeFeedback == action ? .white : .white.opacity(0.6))
+                .frame(width: 56, height: 46)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func triggerDirection(_ action: String) {
+        controller.sendCommand(action)
+        flashFeedback(action)
+    }
+
+    private func flashFeedback(_ action: String) {
+        lastSwipeFeedback = action
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            if lastSwipeFeedback == action {
+                lastSwipeFeedback = nil
+            }
+        }
+    }
+
+    // MARK: - Control Buttons
+
+    private var primaryButtonsRow: some View {
+        HStack(spacing: 12) {
+            remoteCircleButton(symbol: "chevron.backward", label: "Back") {
+                controller.sendCommand("menu")
+            }
+            remoteCircleButton(symbol: "tv", label: "Home (Hold for Control Center)") {
+                controller.sendCommand("home")
+            }
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                    controller.sendCommand("home_hold")
+                }
+            )
+            remoteCircleButton(symbol: "playpause.fill", label: "Play/Pause") {
+                controller.sendCommand("play_pause")
+            }
+        }
+    }
+
+    private var mediaAndVolumeRow: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                smallPillButton(symbol: "gobackward.10") { controller.sendCommand("skip_backward") }
+                smallPillButton(symbol: "goforward.10") { controller.sendCommand("skip_forward") }
+            }
+
+            Spacer()
+
+            HStack(spacing: 2) {
+                Button {
+                    controller.sendCommand("volume_down")
+                } label: {
+                    Image(systemName: "speaker.wave.1.fill")
+                        .font(.system(size: 12))
+                        .frame(width: 36, height: 32)
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+                    .frame(height: 16)
+                    .background(Color.white.opacity(0.15))
+
+                Button {
+                    controller.sendCommand("volume_up")
+                } label: {
+                    Image(systemName: "speaker.wave.3.fill")
+                        .font(.system(size: 12))
+                        .frame(width: 36, height: 32)
+                }
+                .buttonStyle(.plain)
+            }
+            .background(Color.white.opacity(0.08))
+            .clipShape(Capsule())
+        }
+    }
+
+    private func remoteCircleButton(symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(Color.white.opacity(0.09))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .help(label)
+    }
+
+    private func smallPillButton(symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13))
+                .frame(width: 38, height: 32)
+                .background(Color.white.opacity(0.08))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Keyboard Input Bar
+
+    private var keyboardInputBar: some View {
+        HStack(spacing: 6) {
+            TextField("Type to Apple TV...", text: $textInput)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.1))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .focused($isTextFieldFocused)
+                .onSubmit {
+                    guard !textInput.isEmpty else { return }
+                    controller.sendText(textInput, clearPrevious: true)
+                    textInput = ""
+                }
+
+            Button {
+                controller.sendText("", clearPrevious: true)
+                textInput = ""
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Clear Apple TV text field")
+        }
+    }
+
+    // MARK: - Footer
+
+    private var footerBar: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Button {
+                    showKeyboardBar.toggle()
+                    if showKeyboardBar {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            isTextFieldFocused = true
+                        }
+                    }
+                } label: {
+                    Label("Keyboard", systemImage: "keyboard")
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(showKeyboardBar ? Color.blue.opacity(0.45) : Color.white.opacity(0.08))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    showAppLauncher.toggle()
+                    if showAppLauncher && controller.apps.isEmpty {
+                        Task { await controller.fetchApps() }
+                    }
+                } label: {
+                    Label("Apps", systemImage: "square.grid.2x2")
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showAppLauncher, arrowEdge: .bottom) {
+                    appLauncherPopover
+                }
+
+                Spacer()
+
+                if !isFloatingWindow {
+                    Button {
+                        controller.shutdown()
+                        NSApplication.shared.terminate(nil)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Quit Apple TV Remote")
+                }
+            }
+
+            if let err = controller.errorMessage {
+                Text(err)
+                    .font(.system(size: 10))
+                    .foregroundColor(.red.opacity(0.9))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let status = controller.statusMessage {
+                Text(status)
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    // MARK: - Device Picker Popover
+
+    private var devicePickerPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Nearby Apple TVs")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    Task { await controller.scanDevices() }
+                } label: {
+                    if controller.isScanning {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(controller.isScanning)
+            }
+
+            if controller.devices.isEmpty {
+                Text(controller.isScanning ? "Scanning Wi-Fi..." : "No Apple TVs discovered yet.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                ForEach(controller.devices) { device in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(device.name)
+                                    .font(.system(size: 13, weight: .medium))
+                                Text("\(device.model) • \(device.address)")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            if controller.connectedDevice?.id == device.id {
+                                Button("Disconnect") {
+                                    Task { await controller.disconnect() }
+                                }
+                                .controlSize(.small)
+                            } else if device.companionPaired {
+                                Button("Connect") {
+                                    showDevicePicker = false
+                                    Task { await controller.connect(device: device) }
+                                }
+                                .controlSize(.small)
+                                .buttonStyle(.borderedProminent)
+                            } else {
+                                Button("Pair") {
+                                    showDevicePicker = false
+                                    Task { await controller.startPairing(device: device, target: .companion) }
+                                }
+                                .controlSize(.small)
+                                .buttonStyle(.borderedProminent)
+                            }
+                        }
+
+                        if device.companionPaired && !device.airplayPaired {
+                            Button("Pair AirPlay for Now Playing...") {
+                                showDevicePicker = false
+                                Task { await controller.startPairing(device: device, target: .airplay) }
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption2)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            Divider()
+
+            HStack(spacing: 6) {
+                TextField("Manual IP (e.g. 192.168.1.50)", text: $manualIP)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                Button("Find") {
+                    Task { await controller.scanDevices(manualHost: manualIP) }
+                }
+                .controlSize(.small)
+                .disabled(manualIP.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(12)
+        .frame(width: 295)
+    }
+
+    // MARK: - App Launcher Popover
+
+    private var appLauncherPopover: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Filter apps...", text: $appSearch)
+                .textFieldStyle(.roundedBorder)
+                .font(.caption)
+
+            let filtered = controller.apps.filter {
+                appSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(appSearch)
+            }
+
+            if filtered.isEmpty {
+                Text(controller.connectedDevice == nil ? "Connect to an Apple TV first." : "No apps available.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.vertical, 8)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(filtered) { app in
+                            Button {
+                                controller.launchApp(app)
+                                showAppLauncher = false
+                            } label: {
+                                HStack {
+                                    Text(app.name)
+                                        .font(.system(size: 12))
+                                    Spacer()
+                                    Image(systemName: "arrow.up.right")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 220)
+            }
+        }
+        .padding(12)
+        .frame(width: 220)
+    }
+
+    // MARK: - PIN Pairing Sheet
+
+    private var pairingSheet: some View {
+        VStack(spacing: 14) {
+            Image(systemName: controller.pairingTarget == .companion ? "appletvremote.gen4.fill" : "airplayvideo")
+                .font(.system(size: 28))
+                .foregroundColor(.accentColor)
+
+            Text(controller.pairingTarget.title)
+                .font(.headline)
+
+            Text(controller.pairingTarget.subtitle)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+
+            TextField("0000", text: $pinInput)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.center)
+                .font(.system(size: 20, weight: .bold, design: .monospaced))
+                .frame(width: 120)
+                .onSubmit { submitPin() }
+
+            if let err = controller.errorMessage {
+                Text(err)
+                    .font(.caption2)
+                    .foregroundColor(.red)
+                    .multilineTextAlignment(.center)
+            }
+
+            HStack(spacing: 10) {
+                Button(controller.pairingTarget == .airplay ? "Skip" : "Cancel") {
+                    pinInput = ""
+                    controller.skipOrCancelPairing()
+                }
+                Button(controller.isSubmittingPin ? "Pairing..." : "Pair") {
+                    submitPin()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(controller.isSubmittingPin || pinInput.trimmingCharacters(in: .whitespaces).count < 4)
+            }
+        }
+        .padding(20)
+        .frame(width: 280)
+    }
+
+    private func submitPin() {
+        let code = pinInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard code.count >= 4 else { return }
+        pinInput = ""
+        Task { await controller.finishPairing(pin: code) }
+    }
+}
