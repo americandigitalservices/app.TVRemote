@@ -14,12 +14,11 @@ struct AppleTVRemoteApp: App {
                 controller: controller,
                 isFloatingWindow: false,
                 onToggleFloating: {
-                    openWindow(id: "floating-remote")
-                    NSApp.activate(ignoringOtherApps: true)
+                    openFloatingRemote()
                 }
             )
             .onAppear {
-                appDelegate.controller = controller
+                wireAppDelegate()
             }
         }
         .menuBarExtraStyle(.window)
@@ -34,19 +33,41 @@ struct AppleTVRemoteApp: App {
             )
             .background(FloatingWindowConfigurator())
             .onAppear {
-                appDelegate.controller = controller
+                wireAppDelegate()
             }
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
     }
+
+    private func openFloatingRemote() {
+        openWindow(id: "floating-remote")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func wireAppDelegate() {
+        appDelegate.controller = controller
+        appDelegate.onToggleFloating = { [openWindow, dismissWindow] in
+            if let existing = NSApp.windows.first(where: { $0.identifier?.rawValue == "floating-remote" }),
+               existing.isVisible, existing.isOnActiveSpace {
+                dismissWindow(id: "floating-remote")
+            } else {
+                openWindow(id: "floating-remote")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var controller: RemoteController?
+    var onToggleFloating: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        HotkeyManager.shared.setup { [weak self] in
+            self?.onToggleFloating?()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -56,16 +77,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Configures the floating remote window to stay on top across Spaces and persists its screen position.
 struct FloatingWindowConfigurator: NSViewRepresentable {
+    private static let posXKey = "floatingRemoteOriginX"
+    private static let posYKey = "floatingRemoteOriginY"
+
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         DispatchQueue.main.async {
-            if let window = view.window {
-                window.level = .floating
-                window.isMovableByWindowBackground = true
-                window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-                window.titlebarAppearsTransparent = true
-                window.backgroundColor = NSColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1.0)
+            guard let window = view.window else { return }
+            window.level = .floating
+            window.isMovableByWindowBackground = true
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.titlebarAppearsTransparent = true
+            window.backgroundColor = NSColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1.0)
+
+            // Restore remembered position if within visible screen bounds
+            let defaults = UserDefaults.standard
+            if defaults.object(forKey: Self.posXKey) != nil && defaults.object(forKey: Self.posYKey) != nil {
+                let saved = NSPoint(x: defaults.double(forKey: Self.posXKey), y: defaults.double(forKey: Self.posYKey))
+                if NSScreen.screens.contains(where: { $0.visibleFrame.contains(saved) }) {
+                    window.setFrameOrigin(saved)
+                }
+            }
+
+            // Save position whenever moved
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.didMoveNotification,
+                object: window,
+                queue: .main
+            ) { [weak window] _ in
+                guard let origin = window?.frame.origin else { return }
+                UserDefaults.standard.set(Double(origin.x), forKey: Self.posXKey)
+                UserDefaults.standard.set(Double(origin.y), forKey: Self.posYKey)
             }
         }
         return view

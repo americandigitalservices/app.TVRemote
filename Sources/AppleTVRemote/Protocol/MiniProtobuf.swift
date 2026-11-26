@@ -188,8 +188,10 @@ enum MRPMessageType: Int64 {
     case sendCommandResult = 2
     case setState = 4
     case setArtwork = 5
+    case sendHIDEvent = 8
     case deviceInfo = 15
     case clientUpdatesConfig = 16
+    case keyboardMessage = 23
     case getKeyboardSession = 24
     case playbackQueueRequest = 32
     case setConnectionState = 38
@@ -288,6 +290,35 @@ enum MRPMessageBuilder {
 
     static func genericHeartbeat() -> Data {
         wrap(type: .generic)
+    }
+
+    /// Raw HID event (e.g. Consumer Page 0x0C, Mute 0xE2 for HDMI-CEC mute toggle).
+    static func sendHIDEvent(usagePage: UInt16, usage: UInt16, down: Bool) -> Data {
+        let absTime = Data([0x43, 0x89, 0x22, 0xcf, 0x08, 0x02, 0x00, 0x00])
+        let padding = Data([
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x02, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00,
+            0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00
+        ])
+        let payload = Data([
+            UInt8(usagePage >> 8), UInt8(usagePage & 0xFF),
+            UInt8(usage >> 8), UInt8(usage & 0xFF),
+            0x00, down ? 0x01 : 0x00
+        ])
+        let trailer = Data([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00])
+        let eventData = absTime + padding + payload + trailer
+
+        return wrap(type: .sendHIDEvent, identifier: nil, extensionField: 13) { m in
+            m.writeBytes(field: 1, value: eventData)
+        }
+    }
+
+    static func sendMediaCommand(_ commandId: Int64) -> Data {
+        wrap(type: .sendCommand, extensionField: 6) { cmd in
+            cmd.writeInt(field: 1, value: commandId)
+        }
     }
 }
 

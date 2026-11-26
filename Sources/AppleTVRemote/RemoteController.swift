@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import ServiceManagement
 
 enum PairingTarget: Equatable {
     case companion
@@ -7,14 +8,14 @@ enum PairingTarget: Equatable {
 
     var title: String {
         switch self {
-        case .companion: return "Pair Remote (Companion)"
+        case .companion: return "Pair Apple TV (Remote)"
         case .airplay: return "Pair Now Playing (AirPlay)"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .companion: return "Enter the 4-digit PIN shown on your TV for remote control, keyboard, and apps."
+        case .companion: return "Enter the 4-digit PIN shown on your TV."
         case .airplay: return "Enter the 4-digit AirPlay PIN shown on your TV for Now Playing artwork & scrub bar."
         }
     }
@@ -28,6 +29,7 @@ final class RemoteController: ObservableObject {
     @Published var isAirPlayConnected = false
     @Published var nowPlaying: NowPlayingInfo?
     @Published var apps: [TVApp] = []
+    @Published var isKeyboardFocusedOnTV = false
     @Published var statusMessage: String?
     @Published var errorMessage: String?
 
@@ -37,31 +39,55 @@ final class RemoteController: ObservableObject {
     @Published var isPairingInProgress = false
     @Published var isSubmittingPin = false
 
+    // Settings state
+    @Published var launchAtLogin: Bool = false
+    @Published var globalHotkeyEnabled: Bool = HotkeyManager.shared.isEnabled
+
+    let iconLoader = AppIconLoader()
+
     private var companionClient: CompanionClient?
     private var airplayClient: AirPlayMRPClient?
     private var pairingCompanionClient: CompanionClient?
     private var pairingAirPlayClient: AirPlayMRPClient?
     private var nowPlayingTicker: Task<Void, Never>?
+    private var isReconnectingCompanion = false
+
+    // Continuous 60Hz touchpad streaming state
+    private var touchActive = false
+    private var touchLastTranslation = CGPoint.zero
+    private var touchVirtualX: Double = 500
+    private var touchVirtualY: Double = 500
+    private var touchLastSendTime: TimeInterval = 0
+    private var touchSeqID: UInt64 = 0
 
     private var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
     private var knownHosts: [String] = []
+    private var appOrderByDeviceId: [String: [String]] = [:]
 
     private let configDir: URL
     private let credsFile: URL
     private let hostsFile: URL
+    private let appOrderFile: URL
+    private let lastDeviceKey = "lastConnectedDeviceId"
 
     init() {
         let home = FileManager.default.homeDirectoryForCurrentUser
         self.configDir = home.appendingPathComponent(".config/apple-tv-remote", isDirectory: true)
         self.credsFile = configDir.appendingPathComponent("native_credentials.json")
         self.hostsFile = configDir.appendingPathComponent("known_hosts.json")
+        self.appOrderFile = configDir.appendingPathComponent("app_order.json")
+        self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         loadPersistence()
-        Task { await scanDevices() }
+        Task {
+            await scanDevices()
+            await autoConnectLastDeviceIfAvailable()
+        }
     }
 
     func shutdown() {
         nowPlayingTicker?.cancel()
         nowPlayingTicker = nil
+        HotkeyManager.shared.unregister()
         let comp = companionClient
         let ap = airplayClient
         companionClient = nil
@@ -70,6 +96,27 @@ final class RemoteController: ObservableObject {
             await comp?.disconnect()
             await ap?.disconnect()
         }
+    }
+
+    // MARK: - Settings
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        } catch {
+            errorMessage = "Login item error: \(error.localizedDescription)"
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
+    }
+
+    func setGlobalHotkeyEnabled(_ enabled: Bool) {
+        HotkeyManager.shared.isEnabled = enabled
+        globalHotkeyEnabled = enabled
     }
 
     // MARK: - Persistence
@@ -83,12 +130,23 @@ final class RemoteController: ObservableObject {
            let decoded = try? JSONDecoder().decode([String].self, from: data) {
             knownHosts = decoded
         }
+        if let data = try? Data(contentsOf: appOrderFile),
+           let decoded = try? JSONDecoder().decode([String: [String]].self, from: data) {
+            appOrderByDeviceId = decoded
+        }
     }
 
     private func saveCredentials() {
         try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(credentialsByDeviceId) {
             try? data.write(to: credsFile)
+        }
+    }
+
+    private func saveAppOrder() {
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(appOrderByDeviceId) {
+            try? data.write(to: appOrderFile)
         }
     }
 
@@ -117,7 +175,6 @@ final class RemoteController: ObservableObject {
             rememberHost(ep.host)
         }
 
-        // Merge with existing devices if doing a targeted manual scan
         var map: [String: AppleTVDevice] = explicit.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
         for ep in found {
             let stored = credentialsByDeviceId[ep.deviceId]
@@ -143,7 +200,16 @@ final class RemoteController: ObservableObject {
         }
     }
 
-    // MARK: - Pairing (Companion + AirPlay)
+    private func autoConnectLastDeviceIfAvailable() async {
+        guard connectedDevice == nil,
+              let lastId = UserDefaults.standard.string(forKey: lastDeviceKey),
+              let device = devices.first(where: { $0.id == lastId && $0.companionPaired }) else {
+            return
+        }
+        await connect(device: device)
+    }
+
+    // MARK: - Pairing & Unpairing (1-PIN Companion → AirPlay Reuse!)
 
     func startPairing(device: AppleTVDevice, target: PairingTarget = .companion) async {
         errorMessage = nil
@@ -187,15 +253,11 @@ final class RemoteController: ObservableObject {
                 saveCredentials()
                 refreshDeviceFlags()
 
-                // If AirPlay isn't paired yet, seamlessly prompt step 2 for Now Playing!
-                if stored.airplay == nil {
-                    statusMessage = "Remote paired! Now pair AirPlay for Now Playing (or Skip)."
-                    await startPairing(device: device, target: .airplay)
-                } else {
-                    isPairingInProgress = false
-                    pairingDevice = nil
-                    await connect(device: device)
-                }
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                // Connect immediately — connect() automatically tries reusing Companion credentials for AirPlay!
+                await connect(device: device)
 
             case .airplay:
                 guard let client = pairingAirPlayClient else { return }
@@ -209,7 +271,7 @@ final class RemoteController: ObservableObject {
 
                 isPairingInProgress = false
                 pairingDevice = nil
-                statusMessage = "Paired Companion + AirPlay with \(device.name)"
+                statusMessage = "Paired AirPlay with \(device.name)"
                 await connect(device: device)
             }
         } catch {
@@ -218,10 +280,6 @@ final class RemoteController: ObservableObject {
     }
 
     func skipOrCancelPairing() {
-        let device = pairingDevice
-        let wasAirPlay = pairingTarget == .airplay
-        let hasCompanion = device.flatMap { credentialsByDeviceId[$0.id]?.companion } != nil
-
         let comp = pairingCompanionClient
         let ap = pairingAirPlayClient
         pairingCompanionClient = nil
@@ -230,13 +288,18 @@ final class RemoteController: ObservableObject {
             await comp?.disconnect()
             await ap?.disconnect()
         }
-
         isPairingInProgress = false
         pairingDevice = nil
+    }
 
-        if wasAirPlay, let device, hasCompanion {
-            Task { await connect(device: device) }
+    func unpair(device: AppleTVDevice) async {
+        if connectedDevice?.id == device.id {
+            await disconnect()
         }
+        credentialsByDeviceId.removeValue(forKey: device.id)
+        saveCredentials()
+        refreshDeviceFlags()
+        statusMessage = "Unpaired \(device.name)"
     }
 
     private func refreshDeviceFlags() {
@@ -250,7 +313,7 @@ final class RemoteController: ObservableObject {
         }
     }
 
-    // MARK: - Connect / Disconnect
+    // MARK: - Connect / Auto-Reconnect / Disconnect
 
     func connect(device: AppleTVDevice) async {
         errorMessage = nil
@@ -265,10 +328,16 @@ final class RemoteController: ObservableObject {
         // 1. Connect Companion (primary remote control)
         statusMessage = "Connecting to \(device.name)..."
         let comp = CompanionClient(host: device.address, port: device.companionPort)
+        await comp.setDisconnectHandler { [weak self] in
+            Task { @MainActor in
+                await self?.handleCompanionDropped()
+            }
+        }
         do {
             try await comp.connect(credentials: compCreds)
             self.companionClient = comp
             self.connectedDevice = device
+            UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
             refreshDeviceFlags()
             statusMessage = "Connected to \(device.name)"
         } catch {
@@ -276,28 +345,66 @@ final class RemoteController: ObservableObject {
             return
         }
 
-        // Fetch apps in background
+        // Fetch apps + icons in background
         Task { await fetchApps() }
 
-        // 2. Connect AirPlay/MRP (if paired) for live Now Playing + artwork + seek
-        if let apCreds = stored.airplay {
-            let ap = AirPlayMRPClient(host: device.address, port: device.airplayPort)
-            await ap.setNowPlayingHandler { [weak self] info in
-                Task { @MainActor in
-                    self?.nowPlaying = info
-                }
+        // 2. Connect AirPlay/MRP — try explicit AirPlay creds OR reuse Companion creds (1-PIN!)
+        let apCreds = stored.airplay ?? compCreds
+        let ap = AirPlayMRPClient(host: device.address, port: device.airplayPort)
+        await ap.setNowPlayingHandler { [weak self] info in
+            Task { @MainActor in
+                self?.nowPlaying = info
             }
-            do {
-                try await ap.connect(credentials: apCreds)
-                self.airplayClient = ap
-                self.isAirPlayConnected = true
-                startNowPlayingTicker()
-                statusMessage = "Connected to \(device.name) (Remote + Now Playing)"
-            } catch {
-                // Companion still works even if AirPlay fails
-                self.isAirPlayConnected = false
-                statusMessage = "Connected to \(device.name) (Now Playing unavailable)"
+        }
+        await ap.setKeyboardFocusHandler { [weak self] focused in
+            Task { @MainActor in
+                self?.isKeyboardFocusedOnTV = focused
             }
+        }
+        do {
+            try await ap.connect(credentials: apCreds)
+            self.airplayClient = ap
+            self.isAirPlayConnected = true
+            // Persist reused creds if AirPlay accepted Companion creds directly!
+            if stored.airplay == nil {
+                var updated = stored
+                updated.airplay = compCreds
+                credentialsByDeviceId[device.id] = updated
+                saveCredentials()
+                refreshDeviceFlags()
+            }
+            startNowPlayingTicker()
+            statusMessage = "Connected to \(device.name) (Remote + Now Playing)"
+        } catch {
+            self.isAirPlayConnected = false
+            statusMessage = "Connected to \(device.name)"
+        }
+    }
+
+    private func handleCompanionDropped() async {
+        guard let device = connectedDevice,
+              !isReconnectingCompanion,
+              let compCreds = credentialsByDeviceId[device.id]?.companion else { return }
+
+        isReconnectingCompanion = true
+        defer { isReconnectingCompanion = false }
+
+        statusMessage = "Reconnecting to \(device.name)..."
+        try? await Task.sleep(nanoseconds: 600_000_000)
+
+        guard connectedDevice?.id == device.id else { return }
+        let comp = CompanionClient(host: device.address, port: device.companionPort)
+        await comp.setDisconnectHandler { [weak self] in
+            Task { @MainActor in
+                await self?.handleCompanionDropped()
+            }
+        }
+        do {
+            try await comp.connect(credentials: compCreds)
+            self.companionClient = comp
+            statusMessage = "Connected to \(device.name)"
+        } catch {
+            statusMessage = "Connection interrupted — tap a button to retry"
         }
     }
 
@@ -310,6 +417,7 @@ final class RemoteController: ObservableObject {
         airplayClient = nil
         connectedDevice = nil
         isAirPlayConnected = false
+        isKeyboardFocusedOnTV = false
         nowPlaying = nil
         apps = []
         refreshDeviceFlags()
@@ -330,15 +438,47 @@ final class RemoteController: ObservableObject {
         }
     }
 
-    // MARK: - Remote Actions
+    // MARK: - Remote Commands & Press-and-Hold
+
+    private func ensureCompanionConnected() async -> CompanionClient? {
+        if let comp = companionClient, await comp.isConnected {
+            return comp
+        }
+        if let device = connectedDevice,
+           let compCreds = credentialsByDeviceId[device.id]?.companion {
+            let comp = CompanionClient(host: device.address, port: device.companionPort)
+            await comp.setDisconnectHandler { [weak self] in
+                Task { @MainActor in await self?.handleCompanionDropped() }
+            }
+            if (try? await comp.connect(credentials: compCreds)) != nil {
+                self.companionClient = comp
+                return comp
+            }
+        }
+        return nil
+    }
+
+    func sendButtonDown(_ command: CompanionHidCommand) {
+        Task {
+            guard let comp = await ensureCompanionConnected() else { return }
+            try? await comp.sendButtonDown(command)
+        }
+    }
+
+    func sendButtonUp(_ command: CompanionHidCommand) {
+        Task {
+            guard let comp = await ensureCompanionConnected() else { return }
+            try? await comp.sendButtonUp(command)
+        }
+    }
 
     func sendCommand(_ action: String) {
-        guard let comp = companionClient else {
-            errorMessage = "Not connected to an Apple TV."
-            return
-        }
         errorMessage = nil
         Task {
+            guard let comp = await ensureCompanionConnected() else {
+                errorMessage = "Not connected to an Apple TV."
+                return
+            }
             do {
                 switch action {
                 case "up": try await comp.pressButton(.up)
@@ -368,51 +508,162 @@ final class RemoteController: ObservableObject {
         }
     }
 
-    func sendSwipe(direction: String) {
-        guard let comp = companionClient else {
-            errorMessage = "Not connected to an Apple TV."
+    func toggleMute() {
+        Task {
+            guard let ap = airplayClient else {
+                errorMessage = "Mute requires AirPlay/Now Playing connection."
+                return
+            }
+            await ap.toggleMute()
+        }
+    }
+
+    // MARK: - 60Hz Continuous Touchpad Streaming + Inertia
+
+    func touchBegan() {
+        touchSeqID &+= 1
+        touchActive = true
+        touchLastTranslation = .zero
+        touchVirtualX = 500
+        touchVirtualY = 500
+        touchLastSendTime = 0
+        Task {
+            guard let comp = await ensureCompanionConnected() else { return }
+            try? await comp.sendTouch(x: 500, y: 500, phase: .press)
+        }
+    }
+
+    func touchMoved(translation: CGPoint, surfaceSize: CGSize) {
+        guard touchActive else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - touchLastSendTime >= (1.0 / 60.0) else { return }
+        touchLastSendTime = now
+
+        let dx = translation.x - touchLastTranslation.x
+        let dy = translation.y - touchLastTranslation.y
+        touchLastTranslation = translation
+
+        let w = max(surfaceSize.width, 160)
+        let h = max(surfaceSize.height, 160)
+        touchVirtualX = max(0, min(1000, touchVirtualX + Double(dx * 1000 / w)))
+        touchVirtualY = max(0, min(1000, touchVirtualY + Double(dy * 1000 / h)))
+
+        let x = Int(touchVirtualX.rounded())
+        let y = Int(touchVirtualY.rounded())
+        Task {
+            guard let comp = companionClient else { return }
+            try? await comp.sendTouch(x: x, y: y, phase: .hold)
+        }
+    }
+
+    func touchEnded(translation: CGPoint, velocity: CGPoint, surfaceSize: CGSize) {
+        guard touchActive else { return }
+        touchMoved(translation: translation, surfaceSize: surfaceSize)
+        touchActive = false
+
+        let speed = hypot(velocity.x, velocity.y)
+        let seq = touchSeqID
+        let w = max(surfaceSize.width, 160)
+        let h = max(surfaceSize.height, 160)
+
+        if speed < 140 {
+            let x = Int(touchVirtualX.rounded())
+            let y = Int(touchVirtualY.rounded())
+            Task {
+                try? await companionClient?.sendTouch(x: x, y: y, phase: .release)
+            }
             return
         }
+
+        // Velocity-based inertia projection (8 eased steps @ 60Hz)
+        let projX = max(-w * 0.85, min(w * 0.85, velocity.x * 0.075))
+        let projY = max(-h * 0.85, min(h * 0.85, velocity.y * 0.075))
+        let startX = touchVirtualX
+        let startY = touchVirtualY
+        let targetDeltaX = Double(projX * 1000 / w)
+        let targetDeltaY = Double(projY * 1000 / h)
+
         Task {
+            let steps = 8
+            var lastX = Int(startX.rounded())
+            var lastY = Int(startY.rounded())
+            for step in 1...steps {
+                guard self.touchSeqID == seq else { return }
+                try? await Task.sleep(nanoseconds: 16_000_000)
+                let p = Double(step) / Double(steps)
+                let eased = 1.0 - (1.0 - p) * (1.0 - p)
+                lastX = max(0, min(1000, Int((startX + targetDeltaX * eased).rounded())))
+                lastY = max(0, min(1000, Int((startY + targetDeltaY * eased).rounded())))
+                try? await companionClient?.sendTouch(x: lastX, y: lastY, phase: .hold)
+            }
+            guard self.touchSeqID == seq else { return }
+            try? await companionClient?.sendTouch(x: lastX, y: lastY, phase: .release)
+        }
+    }
+
+    // MARK: - Live Incremental Keyboard Typing
+
+    func updateLiveText(_ newText: String) {
+        Task {
+            guard let comp = await ensureCompanionConnected() else { return }
             do {
-                switch direction {
-                case "up": try await comp.swipe(startX: 500, startY: 800, endX: 500, endY: 200)
-                case "down": try await comp.swipe(startX: 500, startY: 200, endX: 500, endY: 800)
-                case "left": try await comp.swipe(startX: 800, startY: 500, endX: 200, endY: 500)
-                case "right": try await comp.swipe(startX: 200, startY: 500, endX: 800, endY: 500)
-                default: break
-                }
+                try await comp.updateLiveText(newText)
             } catch {
-                errorMessage = "Swipe failed: \(error.localizedDescription)"
+                // Silent if no text field is focused on TV right now
             }
         }
     }
 
-    func sendText(_ text: String, clearPrevious: Bool = true) {
-        guard let comp = companionClient else {
-            errorMessage = "Not connected to an Apple TV."
-            return
-        }
+    func resetLiveText() {
+        Task { await companionClient?.resetLiveText() }
+    }
+
+    func clearRemoteText() {
         Task {
-            do {
-                try await comp.sendText(text, clearPrevious: clearPrevious)
-                statusMessage = text.isEmpty ? "Cleared text" : "Sent text"
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+            guard let comp = await ensureCompanionConnected() else { return }
+            try? await comp.sendText("", clearPrevious: true)
+            await comp.resetLiveText()
+            statusMessage = "Cleared text"
         }
     }
+
+    // MARK: - Apps (with Icons & Custom Drag-to-Reorder)
 
     func fetchApps() async {
-        guard let comp = companionClient else { return }
-        if let list = try? await comp.fetchApps() {
+        guard let comp = await ensureCompanionConnected(),
+              let deviceId = connectedDevice?.id else { return }
+        guard let list = try? await comp.fetchApps() else { return }
+
+        // Apply saved custom ordering if any
+        if let savedOrder = appOrderByDeviceId[deviceId], !savedOrder.isEmpty {
+            let rank = Dictionary(uniqueKeysWithValues: savedOrder.enumerated().map { ($1, $0) })
+            apps = list.sorted { a, b in
+                let ra = rank[a.id] ?? Int.max
+                let rb = rank[b.id] ?? Int.max
+                if ra != rb { return ra < rb }
+                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
+        } else {
             apps = list
+        }
+        iconLoader.loadIcons(for: apps)
+    }
+
+    func moveApp(fromId: String, toId: String) {
+        guard let fromIdx = apps.firstIndex(where: { $0.id == fromId }),
+              let toIdx = apps.firstIndex(where: { $0.id == toId }),
+              fromIdx != toIdx else { return }
+        let moved = apps.remove(at: fromIdx)
+        apps.insert(moved, at: toIdx)
+        if let deviceId = connectedDevice?.id {
+            appOrderByDeviceId[deviceId] = apps.map(\.id)
+            saveAppOrder()
         }
     }
 
     func launchApp(_ app: TVApp) {
-        guard let comp = companionClient else { return }
         Task {
+            guard let comp = await ensureCompanionConnected() else { return }
             do {
                 try await comp.launchApp(bundleId: app.id)
                 statusMessage = "Launched \(app.name)"

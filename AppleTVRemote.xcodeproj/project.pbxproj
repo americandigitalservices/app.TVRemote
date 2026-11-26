@@ -13,9 +13,11 @@
 		233DD23EA330E876980E9CFD /* TCPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9DFDBE7EFDC88E1D036F403 /* TCPConnection.swift */; };
 		279ADFDC22A38D20C6C253CF /* MiniProtobuf.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7B69D4D5320CF1F3582D22B /* MiniProtobuf.swift */; };
 		3D4229DF28AA1B3ACA8075FD /* RemoteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E73AAD9D36FC40C447E7EDF9 /* RemoteController.swift */; };
+		4A5995A10011641A9364234B /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FB3833B0265CFAFA05CE3E0 /* HotkeyManager.swift */; };
 		512A7F66BD725F6F7DC27AD4 /* DeviceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96AA527B2B5D01D7A13520C2 /* DeviceDiscovery.swift */; };
 		52F36DC10362CDD458A3D3FB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC958211435037E1F15013A /* Models.swift */; };
 		7190FBAB75D95648266F850D /* AppleTVRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52B7FC32DA2B5E6F9269EC4E /* AppleTVRemoteApp.swift */; };
+		86B9AE26FDAFBD0562DC7043 /* AppIconFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 579C3510687A30B87DB958AD /* AppIconFetcher.swift */; };
 		A5263D30CC64B7EC92948AFF /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF4AA17D22F665563ED6C60 /* RemoteView.swift */; };
 		A8D5221F6B3390D4CA7DB059 /* AirPlayMRPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65BB602D06AC749F26DAAA32 /* AirPlayMRPClient.swift */; };
 		E380C37DA53CB39F1DA7DB1A /* OPACK.swift in Sources */ = {isa = PBXBuildFile; fileRef = B708D3972BAC14B28AA17F41 /* OPACK.swift */; };
@@ -23,8 +25,10 @@
 
 /* Begin PBXFileReference section */
 		0E56EF24F7B53CA48FCF66D5 /* AppleTVRemote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AppleTVRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1FB3833B0265CFAFA05CE3E0 /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
 		2EF4AA17D22F665563ED6C60 /* RemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteView.swift; sourceTree = "<group>"; };
 		52B7FC32DA2B5E6F9269EC4E /* AppleTVRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTVRemoteApp.swift; sourceTree = "<group>"; };
+		579C3510687A30B87DB958AD /* AppIconFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconFetcher.swift; sourceTree = "<group>"; };
 		65BB602D06AC749F26DAAA32 /* AirPlayMRPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirPlayMRPClient.swift; sourceTree = "<group>"; };
 		96AA527B2B5D01D7A13520C2 /* DeviceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDiscovery.swift; sourceTree = "<group>"; };
 		9AC958211435037E1F15013A /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -71,8 +75,10 @@
 		9245C4BCF9150250890DFE3B /* AppleTVRemote */ = {
 			isa = PBXGroup;
 			children = (
+				579C3510687A30B87DB958AD /* AppIconFetcher.swift */,
 				52B7FC32DA2B5E6F9269EC4E /* AppleTVRemoteApp.swift */,
 				96AA527B2B5D01D7A13520C2 /* DeviceDiscovery.swift */,
+				1FB3833B0265CFAFA05CE3E0 /* HotkeyManager.swift */,
 				9AC958211435037E1F15013A /* Models.swift */,
 				E73AAD9D36FC40C447E7EDF9 /* RemoteController.swift */,
 				2EF4AA17D22F665563ED6C60 /* RemoteView.swift */,
@@ -142,11 +148,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				A8D5221F6B3390D4CA7DB059 /* AirPlayMRPClient.swift in Sources */,
+				86B9AE26FDAFBD0562DC7043 /* AppIconFetcher.swift in Sources */,
 				7190FBAB75D95648266F850D /* AppleTVRemoteApp.swift in Sources */,
 				13933A9949B3FAA9062B461D /* BigUInt.swift in Sources */,
 				10E5B09255F5CE785A84B98C /* CompanionClient.swift in Sources */,
 				512A7F66BD725F6F7DC27AD4 /* DeviceDiscovery.swift in Sources */,
 				221C719816D219461244EA47 /* HAPCrypto.swift in Sources */,
+				4A5995A10011641A9364234B /* HotkeyManager.swift in Sources */,
 				279ADFDC22A38D20C6C253CF /* MiniProtobuf.swift in Sources */,
 				52F36DC10362CDD458A3D3FB /* Models.swift in Sources */,
 				E380C37DA53CB39F1DA7DB1A /* OPACK.swift in Sources */,

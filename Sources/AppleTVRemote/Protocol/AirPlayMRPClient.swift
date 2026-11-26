@@ -22,12 +22,12 @@ final class RawHTTPConnection: @unchecked Sendable {
         self.tcp = TCPConnection(host: host, port: port, label: "airplay-rtsp")
     }
 
-    func connect() async throws {
+    func connect(timeoutSeconds: TimeInterval = 5.0) async throws {
         tcp.setHandlers(
             onData: { [weak self] data in self?.handleIncoming(data) },
             onClosed: { [weak self] err in self?.handleClosed(err) }
         )
-        try await tcp.connect()
+        try await tcp.connect(timeoutSeconds: timeoutSeconds)
     }
 
     func enableEncryption(outputKey: Data, inputKey: Data) {
@@ -402,6 +402,7 @@ actor AirPlayMRPClient {
     private var pendingArtworkItemId: String?
 
     private var onNowPlayingUpdate: (@Sendable (NowPlayingInfo) -> Void)?
+    private var onKeyboardFocusChange: (@Sendable (Bool) -> Void)?
 
     var isConnected: Bool { dataChannel != nil }
 
@@ -414,13 +415,17 @@ actor AirPlayMRPClient {
         self.onNowPlayingUpdate = handler
     }
 
+    func setKeyboardFocusHandler(_ handler: @escaping @Sendable (Bool) -> Void) {
+        self.onKeyboardFocusChange = handler
+    }
+
     // MARK: - Device /info probe (works without pairing!)
 
-    static func probeDeviceInfo(host: String, port: UInt16 = 7000) async -> (name: String, model: String, osVersion: String, deviceId: String)? {
+    static func probeDeviceInfo(host: String, port: UInt16 = 7000, timeoutSeconds: TimeInterval = 2.0) async -> (name: String, model: String, osVersion: String, deviceId: String)? {
         let conn = RawHTTPConnection(host: host, port: port)
         defer { conn.close() }
         do {
-            try await conn.connect()
+            try await conn.connect(timeoutSeconds: timeoutSeconds)
             let resp = try await conn.exchange(
                 method: "GET",
                 uri: "/info",
@@ -658,6 +663,18 @@ actor AirPlayMRPClient {
         dataChannel?.sendProtobuf(MRPMessageBuilder.seekToPosition(Double(seconds)))
     }
 
+    /// Toggles hardware mute via HDMI-CEC (Consumer Page 0x0C, Mute 0xE2).
+    func toggleMute() async {
+        guard let dc = dataChannel else { return }
+        dc.sendProtobuf(MRPMessageBuilder.sendHIDEvent(usagePage: 0x0C, usage: 0xE2, down: true))
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        dc.sendProtobuf(MRPMessageBuilder.sendHIDEvent(usagePage: 0x0C, usage: 0xE2, down: false))
+    }
+
+    func sendMediaCommand(_ commandId: Int64) {
+        dataChannel?.sendProtobuf(MRPMessageBuilder.sendMediaCommand(commandId))
+    }
+
     func requestCurrentArtwork() {
         guard let clientId = activeClientBundleId,
               let client = clients[clientId],
@@ -787,6 +804,15 @@ actor AirPlayMRPClient {
                     let path = MRPPlayerPath.parse(pathData)
                     clients[path.clientBundleId]?.players.removeValue(forKey: path.playerId)
                     emitNowPlaying()
+                }
+            }
+        case .keyboardMessage:
+            if let innerData = msg.first(28)?.dataValue {
+                let r = ProtoReader(data: innerData)
+                // state: 1 = Unknown, 2 = NotEditing, 3 = DidBeginEditing, 4 = Editing, 5 = TextDidChange, 6 = DidEndEditing
+                if let state = r.first(1)?.intValue {
+                    let focused = (state == 3 || state == 4 || state == 5)
+                    onKeyboardFocusChange?(focused)
                 }
             }
         default:

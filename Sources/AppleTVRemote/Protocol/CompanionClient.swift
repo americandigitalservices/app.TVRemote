@@ -56,8 +56,14 @@ actor CompanionClient {
     private let port: UInt16
     private var tcp: TCPConnection?
     private var readLoopTask: Task<Void, Never>?
+    private var keepAliveTask: Task<Void, Never>?
     private var cipher: HAPChaCha20Cipher?
     private var readBuffer = Data()
+    private var onDisconnectHandler: (@Sendable () -> Void)?
+
+    // Live RTI text session cache
+    private var cachedTextSessionUUID: Data?
+    private var lastSentLiveText = ""
 
     private var nextXID: UInt64 = UInt64.random(in: 1...65000)
     private var pendingByXID: [Int64: CheckedContinuation<[String: OPACKValue], Error>] = [:]
@@ -76,6 +82,10 @@ actor CompanionClient {
     init(host: String, port: UInt16 = 49153) {
         self.host = host
         self.port = port
+    }
+
+    func setDisconnectHandler(_ handler: @escaping @Sendable () -> Void) {
+        self.onDisconnectHandler = handler
     }
 
     // MARK: - Pairing
@@ -227,15 +237,23 @@ actor CompanionClient {
             "ProtocolVersionKey": .string("1.2"),
         ])
 
-        _ = try? await sendRequest(identifier: "_tiStart", content: [:])
+        if let tiResp = try? await sendRequest(identifier: "_tiStart", content: [:]),
+           let tiData = tiResp["_c"]?.dictValue?["_tiD"]?.dataValue {
+            self.cachedTextSessionUUID = RTIPayloadHelper.extractSessionUUID(from: tiData)
+        }
+        startKeepAliveLoop()
     }
 
     func disconnect() {
+        keepAliveTask?.cancel()
+        keepAliveTask = nil
         readLoopTask?.cancel()
         readLoopTask = nil
         tcp?.close()
         tcp = nil
         cipher = nil
+        cachedTextSessionUUID = nil
+        lastSentLiveText = ""
         readBuffer.removeAll()
 
         let err = HAPError.protocolError("Companion disconnected")
@@ -245,25 +263,41 @@ actor CompanionClient {
         pendingByFrame.removeAll()
     }
 
+    private func startKeepAliveLoop() {
+        keepAliveTask?.cancel()
+        keepAliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard let self, await self.isConnected else { break }
+                try? await self.sendFrame(type: .noOp, payload: Data())
+            }
+        }
+    }
+
     // MARK: - Remote Commands
 
-    func pressButton(_ command: CompanionHidCommand, hold: Bool = false) async throws {
-        if command == .wake || command == .sleep {
-            _ = try await sendRequest(identifier: "_hidC", content: [
-                "_hBtS": .int(2),
-                "_hidC": .int(command.rawValue),
-            ])
-            return
-        }
+    func sendButtonDown(_ command: CompanionHidCommand) async throws {
         _ = try await sendRequest(identifier: "_hidC", content: [
             "_hBtS": .int(1),
             "_hidC": .int(command.rawValue),
         ])
-        try? await Task.sleep(nanoseconds: hold ? 900_000_000 : 40_000_000)
+    }
+
+    func sendButtonUp(_ command: CompanionHidCommand) async throws {
         _ = try await sendRequest(identifier: "_hidC", content: [
             "_hBtS": .int(2),
             "_hidC": .int(command.rawValue),
         ])
+    }
+
+    func pressButton(_ command: CompanionHidCommand, hold: Bool = false) async throws {
+        if command == .wake || command == .sleep {
+            try await sendButtonUp(command)
+            return
+        }
+        try await sendButtonDown(command)
+        try? await Task.sleep(nanoseconds: hold ? 900_000_000 : 40_000_000)
+        try await sendButtonUp(command)
     }
 
     func sendMediaControl(_ command: CompanionMediaCommand, args: [String: OPACKValue] = [:]) async throws {
@@ -286,7 +320,7 @@ actor CompanionClient {
         try await sendTouch(x: endX, y: endY, phase: .release)
     }
 
-    private func sendTouch(x: Int, y: Int, phase: CompanionTouchPhase) async throws {
+    func sendTouch(x: Int, y: Int, phase: CompanionTouchPhase) async throws {
         let cx = max(0, min(1000, x))
         let cy = max(0, min(1000, y))
         let ns = DispatchTime.now().uptimeNanoseconds &- baseTimestampNs
@@ -297,6 +331,46 @@ actor CompanionClient {
             "_tPh": .int(phase.rawValue),
             "_cy": .int(Int64(cy)),
         ])
+    }
+
+    /// Streams live incremental typing (appends forward diffs; atomic replace on backspace/edit).
+    func updateLiveText(_ newText: String) async throws {
+        let uuid: Data
+        if let cached = cachedTextSessionUUID {
+            uuid = cached
+        } else {
+            _ = try? await sendRequest(identifier: "_tiStop", content: [:])
+            let resp = try await sendRequest(identifier: "_tiStart", content: [:])
+            guard let tiData = resp["_c"]?.dictValue?["_tiD"]?.dataValue,
+                  let extracted = RTIPayloadHelper.extractSessionUUID(from: tiData) else {
+                throw HAPError.protocolError("No active text input field on Apple TV")
+            }
+            cachedTextSessionUUID = extracted
+            uuid = extracted
+        }
+
+        if newText.hasPrefix(lastSentLiveText) {
+            let added = String(newText.dropFirst(lastSentLiveText.count))
+            if !added.isEmpty {
+                let payload = RTIPayloadHelper.buildInputTextPayload(sessionUUID: uuid, text: added)
+                try await sendEvent(identifier: "_tiC", content: [
+                    "_tiV": .int(1),
+                    "_tiD": .data(payload),
+                ])
+            }
+        } else {
+            let payload = RTIPayloadHelper.buildReplaceTextPayload(sessionUUID: uuid, text: newText)
+            try await sendEvent(identifier: "_tiC", content: [
+                "_tiV": .int(1),
+                "_tiD": .data(payload),
+            ])
+        }
+        lastSentLiveText = newText
+    }
+
+    func resetLiveText() {
+        lastSentLiveText = ""
+        cachedTextSessionUUID = nil
     }
 
     func fetchApps() async throws -> [TVApp] {
@@ -368,11 +442,19 @@ actor CompanionClient {
     }
 
     private func handleSocketClosed() {
+        let wasConnected = tcp != nil
+        tcp = nil
+        keepAliveTask?.cancel()
+        keepAliveTask = nil
+        cachedTextSessionUUID = nil
         let err = HAPError.protocolError("Companion connection closed")
         for (_, cont) in pendingByXID { cont.resume(throwing: err) }
         pendingByXID.removeAll()
         for (_, cont) in pendingByFrame { cont.resume(throwing: err) }
         pendingByFrame.removeAll()
+        if wasConnected {
+            onDisconnectHandler?()
+        }
     }
 
     private func exchangeAuth(frameType: CompanionFrameType, body: [String: OPACKValue]) async throws -> [String: OPACKValue] {
@@ -601,6 +683,48 @@ enum RTIPayloadHelper {
                 .dict([
                     "NS.uuidbytes": .data(sessionUUID),
                     "$class": .uid(6),
+                ]),
+                .dict([
+                    "$classname": .string("NSUUID"),
+                    "$classes": .array([.string("NSUUID"), .string("NSObject")]),
+                ]),
+                .dict([
+                    "$classname": .string("RTITextOperations"),
+                    "$classes": .array([.string("RTITextOperations"), .string("NSObject")]),
+                ]),
+            ]),
+        ])
+        return b.write(root)
+    }
+
+    /// Atomically clears and replaces the text field in one RTITextOperations event (no flashing on backspace).
+    static func buildReplaceTextPayload(sessionUUID: Data, text: String) -> Data {
+        var b = BinaryPlistWriter()
+        let root: BPValue = .dict([
+            "$version": .int(100000),
+            "$archiver": .string("RTIKeyedArchiver"),
+            "$top": .dict(["textOperations": .uid(1)]),
+            "$objects": .array([
+                .string("$null"),
+                .dict([
+                    "$class": .uid(8),
+                    "targetSessionUUID": .uid(6),
+                    "keyboardOutput": .uid(2),
+                    "textToAssert": .uid(4),
+                ]),
+                .dict([
+                    "insertionText": .uid(3),
+                    "$class": .uid(5),
+                ]),
+                .string(text),
+                .string(""),
+                .dict([
+                    "$classname": .string("TIKeyboardOutput"),
+                    "$classes": .array([.string("TIKeyboardOutput"), .string("NSObject")]),
+                ]),
+                .dict([
+                    "NS.uuidbytes": .data(sessionUUID),
+                    "$class": .uid(7),
                 ]),
                 .dict([
                     "$classname": .string("NSUUID"),

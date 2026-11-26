@@ -1,77 +1,147 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
+
+enum RemoteTab: String, CaseIterable {
+    case remote = "Remote"
+    case apps = "Apps"
+}
 
 struct RemoteView: View {
     @ObservedObject var controller: RemoteController
     var isFloatingWindow: Bool = false
     var onToggleFloating: (() -> Void)? = nil
 
+    @State private var selectedTab: RemoteTab = .remote
     @State private var showDevicePicker = false
-    @State private var showAppLauncher = false
     @State private var showKeyboardBar = false
     @State private var textInput = ""
     @State private var manualIP = ""
     @State private var pinInput = ""
     @State private var appSearch = ""
-    @State private var lastSwipeFeedback: String? = nil
+    @State private var draggingAppId: String?
+    @State private var lastFeedback: String? = nil
+    @State private var isDraggingTouchpad = false
+    @State private var keyMonitor: Any?
+    @State private var heldHidCommand: CompanionHidCommand?
     @FocusState private var isTextFieldFocused: Bool
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             headerBar
-            if let np = controller.nowPlaying, (np.title != nil || np.appName != nil) {
-                nowPlayingCard(np)
+            tabPicker
+
+            if selectedTab == .remote {
+                if let np = controller.nowPlaying, (np.title != nil || np.appName != nil) {
+                    nowPlayingCard(np)
+                }
+                touchpadArea
+                primaryButtonsRow
+                mediaAndVolumeRow
+                if showKeyboardBar {
+                    keyboardInputBar
+                }
+            } else {
+                appGridSection
             }
-            touchpadArea
-            primaryButtonsRow
-            mediaAndVolumeRow
-            if showKeyboardBar {
-                keyboardInputBar
-            }
+
             footerBar
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 292)
         .background(Color(red: 0.09, green: 0.09, blue: 0.11))
         .foregroundColor(.white)
-        .focusable()
-        .onKeyPress { press in
-            guard !isTextFieldFocused, !controller.isPairingInProgress else { return .ignored }
-            switch press.key {
-            case .upArrow:
-                triggerDirection("up")
-                return .handled
-            case .downArrow:
-                triggerDirection("down")
-                return .handled
-            case .leftArrow:
-                triggerDirection("left")
-                return .handled
-            case .rightArrow:
-                triggerDirection("right")
-                return .handled
-            case .return:
-                triggerDirection("select")
-                return .handled
-            case .escape:
-                controller.sendCommand("menu")
-                return .handled
-            case .space:
-                controller.sendCommand("play_pause")
-                return .handled
-            default:
-                if press.characters == "+" || press.characters == "=" {
-                    controller.sendCommand("volume_up")
-                    return .handled
-                } else if press.characters == "-" {
-                    controller.sendCommand("volume_down")
-                    return .handled
-                }
-                return .ignored
+        .onAppear {
+            installKeyHoldMonitor()
+        }
+        .onDisappear {
+            removeKeyHoldMonitor()
+        }
+        .onChange(of: controller.isKeyboardFocusedOnTV) { _, focused in
+            if focused && !showKeyboardBar {
+                showKeyboardBar = true
             }
         }
         .sheet(isPresented: $controller.isPairingInProgress) {
             pairingSheet
+        }
+    }
+
+    // MARK: - True Press-and-Hold Keyboard Monitor
+
+    private func installKeyHoldMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+            guard !isTextFieldFocused,
+                  !controller.isPairingInProgress,
+                  !showDevicePicker,
+                  selectedTab == .remote,
+                  event.modifierFlags.intersection([.command, .option, .control]).isEmpty else {
+                return event
+            }
+
+            // Map keyCode -> CompanionHidCommand for true press-and-hold
+            let mappedCommand: CompanionHidCommand? = {
+                switch event.keyCode {
+                case 126: return .up
+                case 125: return .down
+                case 123: return .left
+                case 124: return .right
+                case 36, 76: return .select   // Return / Enter
+                case 53: return .menu         // Escape (hold on tvOS = Home!)
+                case 49: return .playPause    // Space
+                default: return nil
+                }
+            }()
+
+            if let cmd = mappedCommand {
+                if event.type == .keyDown {
+                    if !event.isARepeat {
+                        heldHidCommand = cmd
+                        controller.sendButtonDown(cmd)
+                        flashFeedback("\(cmd)")
+                    }
+                    return nil
+                } else if event.type == .keyUp {
+                    if heldHidCommand == cmd { heldHidCommand = nil }
+                    controller.sendButtonUp(cmd)
+                    return nil
+                }
+            }
+
+            if event.type == .keyDown && !event.isARepeat {
+                let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+                if chars == "+" || chars == "=" {
+                    controller.sendCommand("volume_up")
+                    return nil
+                } else if chars == "-" {
+                    controller.sendCommand("volume_down")
+                    return nil
+                } else if chars == "m" {
+                    controller.toggleMute()
+                    return nil
+                } else if chars == "k" {
+                    showKeyboardBar.toggle()
+                    if showKeyboardBar {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            isTextFieldFocused = true
+                        }
+                    }
+                    return nil
+                }
+            }
+            return event
+        }
+    }
+
+    private func removeKeyHoldMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+        if let held = heldHidCommand {
+            controller.sendButtonUp(held)
+            heldHidCommand = nil
         }
     }
 
@@ -116,14 +186,34 @@ struct RemoteView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help(isFloatingWindow ? "Close Floating Remote" : "Pop Out Floating Remote")
+                .help(isFloatingWindow ? "Close Floating Remote" : "Pop Out Floating Remote (⌥⌘T)")
             }
 
             Menu {
                 Button("Wake Apple TV") { controller.sendCommand("turn_on") }
                 Button("Sleep Apple TV") { controller.sendCommand("turn_off") }
+                Divider()
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { controller.launchAtLogin },
+                    set: { controller.setLaunchAtLogin($0) }
+                ))
+                Toggle("Global Hotkey (⌥⌘T)", isOn: Binding(
+                    get: { controller.globalHotkeyEnabled },
+                    set: { controller.setGlobalHotkeyEnabled($0) }
+                ))
+                if let dev = controller.connectedDevice {
+                    Divider()
+                    Button("Unpair \(dev.name)", role: .destructive) {
+                        Task { await controller.unpair(device: dev) }
+                    }
+                }
+                Divider()
+                Button("Quit Apple TV Remote") {
+                    controller.shutdown()
+                    NSApplication.shared.terminate(nil)
+                }
             } label: {
-                Image(systemName: "power")
+                Image(systemName: "ellipsis")
                     .font(.system(size: 12, weight: .semibold))
                     .frame(width: 28, height: 28)
                     .background(Color.white.opacity(0.08))
@@ -131,8 +221,34 @@ struct RemoteView: View {
             }
             .menuStyle(.borderlessButton)
             .frame(width: 28, height: 28)
-            .help("Power (Wake / Sleep)")
+            .help("Power & Settings")
         }
+    }
+
+    // MARK: - Remote / Apps Tab Picker
+
+    private var tabPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(RemoteTab.allCases, id: \.self) { tab in
+                Button {
+                    selectedTab = tab
+                    if tab == .apps && controller.apps.isEmpty {
+                        Task { await controller.fetchApps() }
+                    }
+                } label: {
+                    Text(tab.rawValue)
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(selectedTab == tab ? Color.white.opacity(0.16) : Color.clear)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Color.white.opacity(0.06))
+        .clipShape(Capsule())
     }
 
     // MARK: - Now Playing
@@ -146,12 +262,12 @@ struct RemoteView: View {
                     Image(nsImage: nsImage)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 40, height: 40)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .frame(width: 42, height: 42)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
                 } else {
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: 7)
                         .fill(Color.white.opacity(0.08))
-                        .frame(width: 40, height: 40)
+                        .frame(width: 42, height: 42)
                         .overlay(
                             Image(systemName: "tv")
                                 .foregroundColor(.secondary)
@@ -213,61 +329,65 @@ struct RemoteView: View {
         return String(format: "%d:%02d", m, s)
     }
 
-    // MARK: - Touchpad / D-Pad
+    // MARK: - 60Hz Continuous Touchpad / D-Pad
 
     private var touchpadArea: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 24)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.10), Color.white.opacity(0.05)],
-                        startPoint: .top,
-                        endPoint: .bottom
+        GeometryReader { geo in
+            ZStack {
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.10), Color.white.opacity(0.05)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
                     )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24)
-                        .stroke(Color.white.opacity(0.12), lineWidth: 1)
-                )
-                .frame(height: 170)
-                .contentShape(RoundedRectangle(cornerRadius: 24))
-                .gesture(
-                    DragGesture(minimumDistance: 24)
-                        .onEnded { value in
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            let dir: String
-                            if abs(dx) > abs(dy) {
-                                dir = dx > 0 ? "right" : "left"
-                            } else {
-                                dir = dy > 0 ? "down" : "up"
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 24)
+                            .stroke(isDraggingTouchpad ? Color.white.opacity(0.28) : Color.white.opacity(0.12), lineWidth: 1)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 24))
+                    .gesture(
+                        DragGesture(minimumDistance: 8)
+                            .onChanged { value in
+                                if !isDraggingTouchpad {
+                                    isDraggingTouchpad = true
+                                    controller.touchBegan()
+                                }
+                                let tr = CGPoint(x: value.translation.width, y: value.translation.height)
+                                controller.touchMoved(translation: tr, surfaceSize: geo.size)
                             }
-                            controller.sendSwipe(direction: dir)
-                            flashFeedback(dir)
-                        }
-                )
+                            .onEnded { value in
+                                isDraggingTouchpad = false
+                                let tr = CGPoint(x: value.translation.width, y: value.translation.height)
+                                let vel = CGPoint(x: value.velocity.width, y: value.velocity.height)
+                                controller.touchEnded(translation: tr, velocity: vel, surfaceSize: geo.size)
+                            }
+                    )
 
-            VStack(spacing: 0) {
-                dpadButton(symbol: "chevron.up", action: "up")
-                HStack(spacing: 0) {
-                    dpadButton(symbol: "chevron.left", action: "left")
-                    Button {
-                        triggerDirection("select")
-                    } label: {
-                        Circle()
-                            .fill(lastSwipeFeedback == "select" ? Color.white.opacity(0.28) : Color.white.opacity(0.12))
-                            .frame(width: 64, height: 64)
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                            )
+                VStack(spacing: 0) {
+                    dpadButton(symbol: "chevron.up", action: "up")
+                    HStack(spacing: 0) {
+                        dpadButton(symbol: "chevron.left", action: "left")
+                        Button {
+                            triggerDirection("select")
+                        } label: {
+                            Circle()
+                                .fill(lastFeedback == "select" ? Color.white.opacity(0.28) : Color.white.opacity(0.12))
+                                .frame(width: 64, height: 64)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        dpadButton(symbol: "chevron.right", action: "right")
                     }
-                    .buttonStyle(.plain)
-                    dpadButton(symbol: "chevron.right", action: "right")
+                    dpadButton(symbol: "chevron.down", action: "down")
                 }
-                dpadButton(symbol: "chevron.down", action: "down")
             }
         }
+        .frame(height: 170)
     }
 
     private func dpadButton(symbol: String, action: String) -> some View {
@@ -276,8 +396,8 @@ struct RemoteView: View {
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(lastSwipeFeedback == action ? .white : .white.opacity(0.6))
-                .frame(width: 56, height: 46)
+                .foregroundColor(lastFeedback == action ? .white : .white.opacity(0.6))
+                .frame(width: 58, height: 46)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -289,22 +409,20 @@ struct RemoteView: View {
     }
 
     private func flashFeedback(_ action: String) {
-        lastSwipeFeedback = action
+        lastFeedback = action
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            if lastSwipeFeedback == action {
-                lastSwipeFeedback = nil
-            }
+            if lastFeedback == action { lastFeedback = nil }
         }
     }
 
     // MARK: - Control Buttons
 
     private var primaryButtonsRow: some View {
-        HStack(spacing: 12) {
-            remoteCircleButton(symbol: "chevron.backward", label: "Back") {
+        HStack(spacing: 10) {
+            remoteCircleButton(symbol: "chevron.backward", label: "Back (Esc)") {
                 controller.sendCommand("menu")
             }
-            remoteCircleButton(symbol: "tv", label: "Home (Hold for Control Center)") {
+            remoteCircleButton(symbol: "tv", label: "Home (Hold = Control Center)") {
                 controller.sendCommand("home")
             }
             .simultaneousGesture(
@@ -312,30 +430,50 @@ struct RemoteView: View {
                     controller.sendCommand("home_hold")
                 }
             )
-            remoteCircleButton(symbol: "playpause.fill", label: "Play/Pause") {
+            remoteCircleButton(symbol: "playpause.fill", label: "Play/Pause (Space)") {
                 controller.sendCommand("play_pause")
             }
         }
     }
 
     private var mediaAndVolumeRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             HStack(spacing: 6) {
-                smallPillButton(symbol: "gobackward.10") { controller.sendCommand("skip_backward") }
-                smallPillButton(symbol: "goforward.10") { controller.sendCommand("skip_forward") }
+                smallPillButton(symbol: "gobackward.10", help: "Skip Back 10s") {
+                    controller.sendCommand("skip_backward")
+                }
+                smallPillButton(symbol: "goforward.10", help: "Skip Forward 10s") {
+                    controller.sendCommand("skip_forward")
+                }
             }
 
             Spacer()
 
+            // Mute + Volume rocker
             HStack(spacing: 2) {
+                Button {
+                    controller.toggleMute()
+                } label: {
+                    Image(systemName: "speaker.slash.fill")
+                        .font(.system(size: 11))
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .help("Mute (M)")
+
+                Divider()
+                    .frame(height: 16)
+                    .background(Color.white.opacity(0.15))
+
                 Button {
                     controller.sendCommand("volume_down")
                 } label: {
                     Image(systemName: "speaker.wave.1.fill")
                         .font(.system(size: 12))
-                        .frame(width: 36, height: 32)
+                        .frame(width: 34, height: 32)
                 }
                 .buttonStyle(.plain)
+                .help("Volume Down (-)")
 
                 Divider()
                     .frame(height: 16)
@@ -346,9 +484,10 @@ struct RemoteView: View {
                 } label: {
                     Image(systemName: "speaker.wave.3.fill")
                         .font(.system(size: 12))
-                        .frame(width: 36, height: 32)
+                        .frame(width: 34, height: 32)
                 }
                 .buttonStyle(.plain)
+                .help("Volume Up (+)")
             }
             .background(Color.white.opacity(0.08))
             .clipShape(Capsule())
@@ -368,7 +507,7 @@ struct RemoteView: View {
         .help(label)
     }
 
-    private func smallPillButton(symbol: String, action: @escaping () -> Void) -> some View {
+    private func smallPillButton(symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13))
@@ -377,35 +516,123 @@ struct RemoteView: View {
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .help(help)
     }
 
-    // MARK: - Keyboard Input Bar
+    // MARK: - Live Incremental Keyboard Bar
 
     private var keyboardInputBar: some View {
         HStack(spacing: 6) {
-            TextField("Type to Apple TV...", text: $textInput)
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11))
+                .foregroundColor(controller.isKeyboardFocusedOnTV ? .green : .secondary)
+
+            TextField("Live type to Apple TV...", text: $textInput)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(Color.white.opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
                 .focused($isTextFieldFocused)
+                .onChange(of: textInput) { _, newValue in
+                    controller.updateLiveText(newValue)
+                }
                 .onSubmit {
-                    guard !textInput.isEmpty else { return }
-                    controller.sendText(textInput, clearPrevious: true)
                     textInput = ""
+                    controller.resetLiveText()
+                    showKeyboardBar = false
                 }
 
             Button {
-                controller.sendText("", clearPrevious: true)
                 textInput = ""
+                controller.clearRemoteText()
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundColor(.secondary)
             }
             .buttonStyle(.plain)
             .help("Clear Apple TV text field")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.1))
+        .clipShape(Capsule())
+    }
+
+    // MARK: - Visual App Icon Grid (with Drag-to-Reorder)
+
+    private var appGridSection: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                TextField("Search apps...", text: $appSearch)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .focused($isTextFieldFocused)
+                if !appSearch.isEmpty {
+                    Button { appSearch = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.08))
+            .clipShape(Capsule())
+
+            let filtered = controller.apps.filter {
+                appSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(appSearch)
+            }
+
+            if filtered.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 24))
+                        .foregroundColor(.secondary)
+                    Text(controller.connectedDevice == nil ? "Connect to an Apple TV first." : "No apps loaded.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if controller.connectedDevice != nil {
+                        Button("Reload Apps") {
+                            Task { await controller.fetchApps() }
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                .frame(height: 220)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
+                        ForEach(filtered) { app in
+                            AppTileView(
+                                app: app,
+                                iconLoader: controller.iconLoader,
+                                onTap: {
+                                    controller.launchApp(app)
+                                    selectedTab = .remote
+                                }
+                            )
+                            .onDrag {
+                                draggingAppId = app.id
+                                return NSItemProvider(object: app.id as NSString)
+                            }
+                            .onDrop(of: [UTType.text], delegate: AppDropDelegate(
+                                targetAppId: app.id,
+                                draggingAppId: $draggingAppId,
+                                onMove: { fromId, toId in
+                                    withAnimation(.easeInOut(duration: 0.15)) {
+                                        controller.moveApp(fromId: fromId, toId: toId)
+                                    }
+                                }
+                            ))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .frame(height: 240)
+            }
         }
     }
 
@@ -414,56 +641,40 @@ struct RemoteView: View {
     private var footerBar: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Button {
-                    showKeyboardBar.toggle()
-                    if showKeyboardBar {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            isTextFieldFocused = true
+                if selectedTab == .remote {
+                    Button {
+                        showKeyboardBar.toggle()
+                        if showKeyboardBar {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                isTextFieldFocused = true
+                            }
+                        } else {
+                            textInput = ""
+                            controller.resetLiveText()
                         }
-                    }
-                } label: {
-                    Label("Keyboard", systemImage: "keyboard")
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "keyboard")
+                            Text("Keyboard")
+                            if controller.isKeyboardFocusedOnTV {
+                                Circle().fill(Color.green).frame(width: 6, height: 6)
+                            }
+                        }
                         .font(.system(size: 11, weight: .medium))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(showKeyboardBar ? Color.blue.opacity(0.45) : Color.white.opacity(0.08))
                         .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    showAppLauncher.toggle()
-                    if showAppLauncher && controller.apps.isEmpty {
-                        Task { await controller.fetchApps() }
                     }
-                } label: {
-                    Label("Apps", systemImage: "square.grid.2x2")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.08))
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: $showAppLauncher, arrowEdge: .bottom) {
-                    appLauncherPopover
+                    .buttonStyle(.plain)
+                    .help("Live Keyboard (K)")
                 }
 
                 Spacer()
 
-                if !isFloatingWindow {
-                    Button {
-                        controller.shutdown()
-                        NSApplication.shared.terminate(nil)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.secondary)
-                            .frame(width: 24, height: 24)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Quit Apple TV Remote")
-                }
+                Text("⌥⌘T")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary.opacity(0.7))
             }
 
             if let err = controller.errorMessage {
@@ -504,7 +715,7 @@ struct RemoteView: View {
             }
 
             if controller.devices.isEmpty {
-                Text(controller.isScanning ? "Scanning Wi-Fi..." : "No Apple TVs discovered yet.")
+                Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No Apple TVs discovered yet.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .padding(.vertical, 6)
@@ -542,13 +753,23 @@ struct RemoteView: View {
                             }
                         }
 
-                        if device.companionPaired && !device.airplayPaired {
-                            Button("Pair AirPlay for Now Playing...") {
-                                showDevicePicker = false
-                                Task { await controller.startPairing(device: device, target: .airplay) }
+                        if device.companionPaired {
+                            HStack(spacing: 10) {
+                                if !device.airplayPaired {
+                                    Button("Pair AirPlay (Now Playing)") {
+                                        showDevicePicker = false
+                                        Task { await controller.startPairing(device: device, target: .airplay) }
+                                    }
+                                    .buttonStyle(.link)
+                                    .font(.caption2)
+                                }
+                                Button("Unpair") {
+                                    Task { await controller.unpair(device: device) }
+                                }
+                                .buttonStyle(.link)
+                                .foregroundColor(.red)
+                                .font(.caption2)
                             }
-                            .buttonStyle(.link)
-                            .font(.caption2)
                         }
                     }
                     .padding(.vertical, 2)
@@ -569,55 +790,7 @@ struct RemoteView: View {
             }
         }
         .padding(12)
-        .frame(width: 295)
-    }
-
-    // MARK: - App Launcher Popover
-
-    private var appLauncherPopover: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Filter apps...", text: $appSearch)
-                .textFieldStyle(.roundedBorder)
-                .font(.caption)
-
-            let filtered = controller.apps.filter {
-                appSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(appSearch)
-            }
-
-            if filtered.isEmpty {
-                Text(controller.connectedDevice == nil ? "Connect to an Apple TV first." : "No apps available.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.vertical, 8)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(filtered) { app in
-                            Button {
-                                controller.launchApp(app)
-                                showAppLauncher = false
-                            } label: {
-                                HStack {
-                                    Text(app.name)
-                                        .font(.system(size: 12))
-                                    Spacer()
-                                    Image(systemName: "arrow.up.right")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .frame(maxHeight: 220)
-            }
-        }
-        .padding(12)
-        .frame(width: 220)
+        .frame(width: 300)
     }
 
     // MARK: - PIN Pairing Sheet
@@ -671,5 +844,77 @@ struct RemoteView: View {
         guard code.count >= 4 else { return }
         pinInput = ""
         Task { await controller.finishPairing(pin: code) }
+    }
+}
+
+// MARK: - App Grid Tile + Drag Reorder Delegate
+
+private struct AppTileView: View {
+    let app: TVApp
+    @ObservedObject var iconLoader: AppIconLoader
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(spacing: 4) {
+                ZStack {
+                    if let img = iconLoader.icons[app.id] {
+                        Image(nsImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 48, height: 34)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } else if let symbol = AppIconLoader.builtInSymbols[app.id] {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color.white.opacity(0.12))
+                            .frame(width: 48, height: 34)
+                            .overlay(
+                                Image(systemName: symbol)
+                                    .font(.system(size: 16))
+                                    .foregroundColor(.white.opacity(0.9))
+                            )
+                    } else {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color.white.opacity(0.10))
+                            .frame(width: 48, height: 34)
+                            .overlay(
+                                Text(String(app.name.prefix(2)).uppercased())
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white.opacity(0.75))
+                            )
+                    }
+                }
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+
+                Text(app.name)
+                    .font(.system(size: 9))
+                    .foregroundColor(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(width: 56)
+        }
+        .buttonStyle(.plain)
+        .help("Launch \(app.name) (drag to reorder)")
+    }
+}
+
+private struct AppDropDelegate: DropDelegate {
+    let targetAppId: String
+    @Binding var draggingAppId: String?
+    let onMove: (String, String) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let from = draggingAppId, from != targetAppId else { return }
+        onMove(from, targetAppId)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingAppId = nil
+        return true
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
     }
 }
