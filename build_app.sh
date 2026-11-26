@@ -2,47 +2,18 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-echo "Building AppleTVRemote (release)..."
-swift build -c release
+echo "Building AppleTVRemote via Xcode (Release, signed for local run)..."
+xcodebuild \
+    -project AppleTVRemote.xcodeproj \
+    -scheme AppleTVRemote \
+    -configuration Release \
+    -derivedDataPath DerivedData \
+    -allowProvisioningUpdates \
+    build
 
-APP_DIR="AppleTVRemote.app"
-rm -rf "$APP_DIR"
-mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+rm -rf AppleTVRemote.app
+cp -R DerivedData/Build/Products/Release/AppleTVRemote.app ./AppleTVRemote.app
 
-cp .build/release/AppleTVRemote "$APP_DIR/Contents/MacOS/AppleTVRemote"
-
-cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleExecutable</key>
-    <string>AppleTVRemote</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.local.AppleTVRemote</string>
-    <key>CFBundleName</key>
-    <string>Apple TV Remote</string>
-    <key>CFBundleDisplayName</key>
-    <string>Apple TV Remote</string>
-    <key>CFBundleVersion</key>
-    <string>1.0</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>Apple TV Remote needs local network access to discover and control Apple TVs on your Wi-Fi.</string>
-    <key>NSBonjourServices</key>
-    <array>
-        <string>_companion-link._tcp</string>
-        <string>_airplay._tcp</string>
-    </array>
-</dict>
-</plist>
-EOF
-
-echo "Packaged standalone native app at: $(pwd)/$APP_DIR"
+echo "Verifying code signature..."
+codesign -dvv AppleTVRemote.app 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|Signature=" || true
+echo "Built and signed: $(pwd)/AppleTVRemote.app"

@@ -1,0 +1,40 @@
+name: AppleTVRemote
+options:
+  bundleIdPrefix: com.americandigitalservices
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "16.0"
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: 9ZXF22A8H2
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  AppleTVRemote:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/AppleTVRemote
+    info:
+      path: Resources/Info.plist
+    entitlements:
+      path: Resources/AppleTVRemote.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: AppleTVRemote
+        PRODUCT_BUNDLE_IDENTIFIER: com.americandigitalservices.AppleTVRemote
+        DEVELOPMENT_TEAM: 9ZXF22A8H2
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        COMBINE_HIDPI_IMAGES: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    scheme:
+      testTargets: []

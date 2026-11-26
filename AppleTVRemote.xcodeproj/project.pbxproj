@@ -1,0 +1,361 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		10E5B09255F5CE785A84B98C /* CompanionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB064531BD75284F09816D34 /* CompanionClient.swift */; };
+		13933A9949B3FAA9062B461D /* BigUInt.swift in Sources */ = {isa = PBXBuildFile; fileRef = C520D0CE76D1702AA12FF11B /* BigUInt.swift */; };
+		221C719816D219461244EA47 /* HAPCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADECACD22EAA5F992DE3FA4F /* HAPCrypto.swift */; };
+		233DD23EA330E876980E9CFD /* TCPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9DFDBE7EFDC88E1D036F403 /* TCPConnection.swift */; };
+		279ADFDC22A38D20C6C253CF /* MiniProtobuf.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7B69D4D5320CF1F3582D22B /* MiniProtobuf.swift */; };
+		3D4229DF28AA1B3ACA8075FD /* RemoteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E73AAD9D36FC40C447E7EDF9 /* RemoteController.swift */; };
+		512A7F66BD725F6F7DC27AD4 /* DeviceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96AA527B2B5D01D7A13520C2 /* DeviceDiscovery.swift */; };
+		52F36DC10362CDD458A3D3FB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC958211435037E1F15013A /* Models.swift */; };
+		7190FBAB75D95648266F850D /* AppleTVRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52B7FC32DA2B5E6F9269EC4E /* AppleTVRemoteApp.swift */; };
+		A5263D30CC64B7EC92948AFF /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF4AA17D22F665563ED6C60 /* RemoteView.swift */; };
+		A8D5221F6B3390D4CA7DB059 /* AirPlayMRPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65BB602D06AC749F26DAAA32 /* AirPlayMRPClient.swift */; };
+		E380C37DA53CB39F1DA7DB1A /* OPACK.swift in Sources */ = {isa = PBXBuildFile; fileRef = B708D3972BAC14B28AA17F41 /* OPACK.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0E56EF24F7B53CA48FCF66D5 /* AppleTVRemote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AppleTVRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2EF4AA17D22F665563ED6C60 /* RemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteView.swift; sourceTree = "<group>"; };
+		52B7FC32DA2B5E6F9269EC4E /* AppleTVRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTVRemoteApp.swift; sourceTree = "<group>"; };
+		65BB602D06AC749F26DAAA32 /* AirPlayMRPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirPlayMRPClient.swift; sourceTree = "<group>"; };
+		96AA527B2B5D01D7A13520C2 /* DeviceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDiscovery.swift; sourceTree = "<group>"; };
+		9AC958211435037E1F15013A /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		ADECACD22EAA5F992DE3FA4F /* HAPCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAPCrypto.swift; sourceTree = "<group>"; };
+		B708D3972BAC14B28AA17F41 /* OPACK.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPACK.swift; sourceTree = "<group>"; };
+		BB064531BD75284F09816D34 /* CompanionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClient.swift; sourceTree = "<group>"; };
+		C520D0CE76D1702AA12FF11B /* BigUInt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BigUInt.swift; sourceTree = "<group>"; };
+		D7B69D4D5320CF1F3582D22B /* MiniProtobuf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniProtobuf.swift; sourceTree = "<group>"; };
+		E73AAD9D36FC40C447E7EDF9 /* RemoteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteController.swift; sourceTree = "<group>"; };
+		F9DFDBE7EFDC88E1D036F403 /* TCPConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TCPConnection.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		286BC268DC90EE1E8CBF8CDD = {
+			isa = PBXGroup;
+			children = (
+				9245C4BCF9150250890DFE3B /* AppleTVRemote */,
+				611AF5DDA02954B9B4EC83C2 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		527C476BF7CC8B37213B1066 /* Protocol */ = {
+			isa = PBXGroup;
+			children = (
+				65BB602D06AC749F26DAAA32 /* AirPlayMRPClient.swift */,
+				C520D0CE76D1702AA12FF11B /* BigUInt.swift */,
+				BB064531BD75284F09816D34 /* CompanionClient.swift */,
+				ADECACD22EAA5F992DE3FA4F /* HAPCrypto.swift */,
+				D7B69D4D5320CF1F3582D22B /* MiniProtobuf.swift */,
+				B708D3972BAC14B28AA17F41 /* OPACK.swift */,
+				F9DFDBE7EFDC88E1D036F403 /* TCPConnection.swift */,
+			);
+			path = Protocol;
+			sourceTree = "<group>";
+		};
+		611AF5DDA02954B9B4EC83C2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0E56EF24F7B53CA48FCF66D5 /* AppleTVRemote.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9245C4BCF9150250890DFE3B /* AppleTVRemote */ = {
+			isa = PBXGroup;
+			children = (
+				52B7FC32DA2B5E6F9269EC4E /* AppleTVRemoteApp.swift */,
+				96AA527B2B5D01D7A13520C2 /* DeviceDiscovery.swift */,
+				9AC958211435037E1F15013A /* Models.swift */,
+				E73AAD9D36FC40C447E7EDF9 /* RemoteController.swift */,
+				2EF4AA17D22F665563ED6C60 /* RemoteView.swift */,
+				527C476BF7CC8B37213B1066 /* Protocol */,
+			);
+			name = AppleTVRemote;
+			path = Sources/AppleTVRemote;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		44256C9FEC6F679DFA0248BE /* AppleTVRemote */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2B15CD3893D08A14560224CA /* Build configuration list for PBXNativeTarget "AppleTVRemote" */;
+			buildPhases = (
+				BD0B9291D6C571AD45C045BE /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AppleTVRemote;
+			packageProductDependencies = (
+			);
+			productName = AppleTVRemote;
+			productReference = 0E56EF24F7B53CA48FCF66D5 /* AppleTVRemote.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D614741D70A147CC60644E00 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					44256C9FEC6F679DFA0248BE = {
+						DevelopmentTeam = 9ZXF22A8H2;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 1219AB2E7AB487E6A81C936A /* Build configuration list for PBXProject "AppleTVRemote" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 286BC268DC90EE1E8CBF8CDD;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 611AF5DDA02954B9B4EC83C2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				44256C9FEC6F679DFA0248BE /* AppleTVRemote */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BD0B9291D6C571AD45C045BE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A8D5221F6B3390D4CA7DB059 /* AirPlayMRPClient.swift in Sources */,
+				7190FBAB75D95648266F850D /* AppleTVRemoteApp.swift in Sources */,
+				13933A9949B3FAA9062B461D /* BigUInt.swift in Sources */,
+				10E5B09255F5CE785A84B98C /* CompanionClient.swift in Sources */,
+				512A7F66BD725F6F7DC27AD4 /* DeviceDiscovery.swift in Sources */,
+				221C719816D219461244EA47 /* HAPCrypto.swift in Sources */,
+				279ADFDC22A38D20C6C253CF /* MiniProtobuf.swift in Sources */,
+				52F36DC10362CDD458A3D3FB /* Models.swift in Sources */,
+				E380C37DA53CB39F1DA7DB1A /* OPACK.swift in Sources */,
+				3D4229DF28AA1B3ACA8075FD /* RemoteController.swift in Sources */,
+				A5263D30CC64B7EC92948AFF /* RemoteView.swift in Sources */,
+				233DD23EA330E876980E9CFD /* TCPConnection.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		196817C21DC20C01A14444AE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Resources/AppleTVRemote.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 9ZXF22A8H2;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.americandigitalservices.AppleTVRemote;
+				PRODUCT_NAME = AppleTVRemote;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		35339CF2CC8B042E5C1DEF68 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Resources/AppleTVRemote.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 9ZXF22A8H2;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.americandigitalservices.AppleTVRemote;
+				PRODUCT_NAME = AppleTVRemote;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		4F5E2F8486DAC3BDF3EDDC66 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 9ZXF22A8H2;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.9;
+			};
+			name = Debug;
+		};
+		7724D01CEF91AFECA3BF88D9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 9ZXF22A8H2;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.9;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1219AB2E7AB487E6A81C936A /* Build configuration list for PBXProject "AppleTVRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4F5E2F8486DAC3BDF3EDDC66 /* Debug */,
+				7724D01CEF91AFECA3BF88D9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		2B15CD3893D08A14560224CA /* Build configuration list for PBXNativeTarget "AppleTVRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				35339CF2CC8B042E5C1DEF68 /* Debug */,
+				196817C21DC20C01A14444AE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D614741D70A147CC60644E00 /* Project object */;
+}
