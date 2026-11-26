@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Frosted Silver Disk Body -->
+    <linearGradient id="diskTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6F8FC"/>
+      <stop offset="45%" stop-color="#DCE2EC"/>
+      <stop offset="100%" stop-color="#B0BACB"/>
+    </linearGradient>
+
+    <linearGradient id="diskBase" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8B95A8"/>
+      <stop offset="100%" stop-color="#5B6476"/>
+    </linearGradient>
+
+    <linearGradient id="emblemRing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38D6FF"/>
+      <stop offset="100%" stop-color="#6E63FF"/>
+    </linearGradient>
+
+    <linearGradient id="emblemBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E2233"/>
+      <stop offset="100%" stop-color="#0E1019"/>
+    </linearGradient>
+
+    <filter id="diskShadow" x="-20%" y="-15%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="30" stdDeviation="24" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g filter="url(#diskShadow)">
+    <!-- Disk Thickness / Lower Edge -->
+    <rect x="112" y="206" width="800" height="690" rx="112" fill="url(#diskBase)"/>
+    <!-- Disk Top Metallic Deck -->
+    <rect x="112" y="128" width="800" height="690" rx="112" fill="url(#diskTop)" stroke="#FFFFFF" stroke-width="5" stroke-opacity="0.85"/>
+    <!-- Subtle Status LED Slot on Front Bezel -->
+    <rect x="442" y="844" width="140" height="14" rx="7" fill="#38D6FF" opacity="0.85" filter="url(#glow)"/>
+  </g>
+
+  <!-- Embossed Remote Clickpad Emblem -->
+  <circle cx="512" cy="472" r="218" fill="url(#emblemBg)" stroke="#FFFFFF" stroke-width="6" stroke-opacity="0.45"/>
+  <circle cx="512" cy="472" r="184" fill="none" stroke="url(#emblemRing)" stroke-width="14" filter="url(#glow)"/>
+
+  <!-- 4-Way Navigation Chevrons -->
+  <g fill="none" stroke="#DCE8FA" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" opacity="0.9">
+    <path d="M 488 342 L 512 318 L 536 342"/>
+    <path d="M 488 602 L 512 626 L 536 602"/>
+    <path d="M 382 448 L 358 472 L 382 496"/>
+    <path d="M 642 448 L 666 472 L 642 496"/>
+  </g>
+
+  <!-- Center Select Circle -->
+  <circle cx="512" cy="472" r="76" fill="#252A3C" stroke="#4D5A7A" stroke-width="6"/>
+  <circle cx="512" cy="472" r="24" fill="url(#emblemRing)" opacity="0.9"/>
+</svg>

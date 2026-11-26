@@ -10,8 +10,10 @@
 Packages/
 Package.pins
 
-# Built App Bundle
+# Built App Bundle & DMG outputs
 *.app/
+*.dmg
+dist/
 
 # Xcode / xc* user & derived data
 DerivedData/
