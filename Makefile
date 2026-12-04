@@ -29,6 +29,7 @@ test: build
 dmg:
 	./build_dmg.sh "$(VERSION)"
 
-## Remove built app bundle, DMG outputs, and DerivedData
+## Remove gitignored build artifacts and reset staged changes
 clean:
-	rm -rf "$(APP_BUNDLE)" dist DerivedData
+	git clean -fXd
+	git reset HEAD
