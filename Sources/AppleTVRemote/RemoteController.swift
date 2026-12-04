@@ -492,8 +492,12 @@ final class RemoteController: ObservableObject {
                 case "play_pause": try await comp.pressButton(.playPause)
                 case "volume_up": try await comp.pressButton(.volumeUp)
                 case "volume_down": try await comp.pressButton(.volumeDown)
-                case "turn_on": try await comp.pressButton(.wake)
-                case "turn_off": try await comp.pressButton(.sleep)
+                case "turn_on":
+                    try await comp.pressButton(.wake)
+                    statusMessage = "Waking \(connectedDevice?.name ?? "Apple TV")..."
+                case "turn_off":
+                    try await comp.pressButton(.sleep)
+                    statusMessage = "Sleeping \(connectedDevice?.name ?? "Apple TV")..."
                 case "skip_forward":
                     try await comp.sendMediaControl(.skipBy, args: ["_skpS": .double(10.0)])
                 case "skip_backward":

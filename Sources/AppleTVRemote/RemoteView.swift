@@ -174,55 +174,63 @@ struct RemoteView: View {
                 devicePickerPopover
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            if let onToggleFloating {
-                Button {
-                    onToggleFloating()
+            HStack(spacing: 6) {
+                PowerButton(
+                    isConnected: controller.connectedDevice != nil,
+                    onWake: { controller.sendCommand("turn_on") },
+                    onSleep: { controller.sendCommand("turn_off") }
+                )
+
+                if let onToggleFloating {
+                    Button {
+                        onToggleFloating()
+                    } label: {
+                        Image(systemName: isFloatingWindow ? "menubar.arrow.up.rectangle" : "pip.enter")
+                            .font(.system(size: 13))
+                            .frame(width: 28, height: 28)
+                            .background(Color.white.opacity(0.08))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(isFloatingWindow ? "Close Floating Remote" : "Pop Out Floating Remote (⌥⌘T)")
+                }
+
+                Menu {
+                    Button("Wake Apple TV") { controller.sendCommand("turn_on") }
+                    Button("Sleep Apple TV") { controller.sendCommand("turn_off") }
+                    Divider()
+                    Toggle("Launch at Login", isOn: Binding(
+                        get: { controller.launchAtLogin },
+                        set: { controller.setLaunchAtLogin($0) }
+                    ))
+                    Toggle("Global Hotkey (⌥⌘T)", isOn: Binding(
+                        get: { controller.globalHotkeyEnabled },
+                        set: { controller.setGlobalHotkeyEnabled($0) }
+                    ))
+                    if let dev = controller.connectedDevice {
+                        Divider()
+                        Button("Unpair \(dev.name)", role: .destructive) {
+                            Task { await controller.unpair(device: dev) }
+                        }
+                    }
+                    Divider()
+                    Button("Quit Apple TV Remote") {
+                        controller.shutdown()
+                        NSApplication.shared.terminate(nil)
+                    }
                 } label: {
-                    Image(systemName: isFloatingWindow ? "menubar.arrow.up.rectangle" : "pip.enter")
-                        .font(.system(size: 13))
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .semibold))
                         .frame(width: 28, height: 28)
                         .background(Color.white.opacity(0.08))
                         .clipShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .help(isFloatingWindow ? "Close Floating Remote" : "Pop Out Floating Remote (⌥⌘T)")
+                .menuStyle(.borderlessButton)
+                .frame(width: 28, height: 28)
+                .help("Power & Settings")
             }
-
-            Menu {
-                Button("Wake Apple TV") { controller.sendCommand("turn_on") }
-                Button("Sleep Apple TV") { controller.sendCommand("turn_off") }
-                Divider()
-                Toggle("Launch at Login", isOn: Binding(
-                    get: { controller.launchAtLogin },
-                    set: { controller.setLaunchAtLogin($0) }
-                ))
-                Toggle("Global Hotkey (⌥⌘T)", isOn: Binding(
-                    get: { controller.globalHotkeyEnabled },
-                    set: { controller.setGlobalHotkeyEnabled($0) }
-                ))
-                if let dev = controller.connectedDevice {
-                    Divider()
-                    Button("Unpair \(dev.name)", role: .destructive) {
-                        Task { await controller.unpair(device: dev) }
-                    }
-                }
-                Divider()
-                Button("Quit Apple TV Remote") {
-                    controller.shutdown()
-                    NSApplication.shared.terminate(nil)
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 28, height: 28)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(Circle())
-            }
-            .menuStyle(.borderlessButton)
-            .frame(width: 28, height: 28)
-            .help("Power & Settings")
         }
     }
 
@@ -845,6 +853,118 @@ struct RemoteView: View {
         guard code.count >= 4 else { return }
         pinInput = ""
         Task { await controller.finishPairing(pin: code) }
+    }
+}
+
+// MARK: - Power Button (Tap = Wake, Hold = Sleep)
+
+private struct PowerButton: View {
+    let isConnected: Bool
+    let onWake: () -> Void
+    let onSleep: () -> Void
+
+    private let holdDuration: TimeInterval = 0.65
+
+    @State private var isPressing = false
+    @State private var draggedOutside = false
+    @State private var didTriggerSleep = false
+    @State private var holdProgress: CGFloat = 0
+    @State private var feedbackColor: Color? = nil
+    @State private var holdTask: Task<Void, Never>?
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(feedbackColor?.opacity(0.28) ?? Color.white.opacity(isPressing ? 0.16 : 0.08))
+                .frame(width: 28, height: 28)
+
+            Circle()
+                .trim(from: 0, to: holdProgress)
+                .stroke(Color.red.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .frame(width: 26, height: 26)
+
+            Image(systemName: "power")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(iconColor)
+        }
+        .frame(width: 28, height: 28)
+        .contentShape(Circle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    let hitRect = CGRect(x: -6, y: -6, width: 40, height: 40)
+                    let inside = hitRect.contains(value.location)
+
+                    if !isPressing {
+                        guard inside else { return }
+                        isPressing = true
+                        draggedOutside = false
+                        didTriggerSleep = false
+                        withAnimation(.linear(duration: holdDuration)) {
+                            holdProgress = 1.0
+                        }
+                        holdTask?.cancel()
+                        holdTask = Task {
+                            try? await Task.sleep(nanoseconds: UInt64(holdDuration * 1_000_000_000))
+                            guard !Task.isCancelled else { return }
+                            await MainActor.run {
+                                didTriggerSleep = true
+                                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                                flash(.red)
+                                onSleep()
+                            }
+                        }
+                    } else if !inside && !draggedOutside && !didTriggerSleep {
+                        draggedOutside = true
+                        holdTask?.cancel()
+                        holdTask = nil
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            holdProgress = 0
+                        }
+                    }
+                }
+                .onEnded { value in
+                    holdTask?.cancel()
+                    holdTask = nil
+                    let hitRect = CGRect(x: -6, y: -6, width: 40, height: 40)
+                    let inside = hitRect.contains(value.location)
+
+                    if isPressing && !didTriggerSleep && !draggedOutside && inside {
+                        flash(.green)
+                        onWake()
+                    }
+
+                    isPressing = false
+                    draggedOutside = false
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        holdProgress = 0
+                    }
+                }
+        )
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Power")
+        .accessibilityHint("Click to wake Apple TV, hold to sleep")
+        .accessibilityAddTraits(.isButton)
+        .help("Power (Click = Wake, Hold = Sleep)")
+    }
+
+    private var iconColor: Color {
+        if let feedbackColor { return feedbackColor }
+        return isConnected ? .white : .secondary
+    }
+
+    private func flash(_ color: Color) {
+        feedbackColor = color
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            if feedbackColor == color {
+                feedbackColor = nil
+            }
+        }
     }
 }
 
