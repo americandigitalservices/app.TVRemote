@@ -66,6 +66,10 @@ final class RemoteController: ObservableObject {
     private var scrollDirty = false
     private var scrollIdleEndTask: Task<Void, Never>?
     private var scrollLastDiscreteTime: TimeInterval = 0
+    private var scrollPendingDX: Double = 0
+    private var scrollPendingDY: Double = 0
+    private var scrollSmoothedDX: Double = 0
+    private var scrollSmoothedDY: Double = 0
 
     private var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
     private var knownHosts: [String] = []
@@ -716,31 +720,58 @@ final class RemoteController: ObservableObject {
         scrollIdleEndTask?.cancel()
         scrollIdleEndTask = nil
         scrollDirty = false
+        scrollPendingDX = 0
+        scrollPendingDY = 0
+        scrollSmoothedDX = 0
+        scrollSmoothedDY = 0
         touchBegan()
     }
 
     private func scrollTouchMoved(deltaX: Double, deltaY: Double) {
         guard touchActive else { return }
 
-        // Tuned sensitivity so a gentle two-finger trackpad slide moves 1 item and a brisk swipe glides smoothly
-        let scale: Double = 3.2
-        let nextX = touchVirtualX + deltaX * scale
-        let nextY = touchVirtualY + deltaY * scale
+        // Accumulate raw deltas between 60Hz ticks so small trackpad movements aren't dropped
+        scrollPendingDX += deltaX
+        scrollPendingDY += deltaY
+        scrollDirty = true
 
-        // If continuously scrolling past an edge, seamlessly re-center the virtual finger
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - touchLastSendTime >= (1.0 / 60.0) else { return }
+        touchLastSendTime = now
+
+        // Gentle sensitivity + exponential smoothing + per-tick cap keeps scrolling controlled and smooth
+        let scale: Double = 1.45
+        let smoothing: Double = 0.55
+        let maxStep: Double = 36.0
+
+        scrollSmoothedDX = scrollSmoothedDX * (1.0 - smoothing) + (scrollPendingDX * scale) * smoothing
+        scrollSmoothedDY = scrollSmoothedDY * (1.0 - smoothing) + (scrollPendingDY * scale) * smoothing
+        scrollPendingDX = 0
+        scrollPendingDY = 0
+
+        let stepX = max(-maxStep, min(maxStep, scrollSmoothedDX))
+        let stepY = max(-maxStep, min(maxStep, scrollSmoothedDY))
+        scrollDirty = false
+
+        guard abs(stepX) >= 0.25 || abs(stepY) >= 0.25 else { return }
+
+        let nextX = touchVirtualX + stepX
+        let nextY = touchVirtualY + stepY
+
+        // If continuously scrolling past an edge, smoothly re-center the virtual finger
         // so long lists keep scrolling without hitting the 0...1000 boundary.
-        let hitEdge = (nextX <= 20 && deltaX < 0)
-            || (nextX >= 980 && deltaX > 0)
-            || (nextY <= 20 && deltaY < 0)
-            || (nextY >= 980 && deltaY > 0)
+        let hitEdge = (nextX <= 12 && stepX < 0)
+            || (nextX >= 988 && stepX > 0)
+            || (nextY <= 12 && stepY < 0)
+            || (nextY >= 988 && stepY > 0)
 
         if hitEdge {
             let edgeX = Int(max(0, min(1000, nextX)).rounded())
             let edgeY = Int(max(0, min(1000, nextY)).rounded())
             touchVirtualX = 500
             touchVirtualY = 500
-            touchLastSendTime = ProcessInfo.processInfo.systemUptime
-            scrollDirty = false
+            scrollSmoothedDX = 0
+            scrollSmoothedDY = 0
             Task {
                 guard let comp = companionClient else { return }
                 try? await comp.sendTouch(x: edgeX, y: edgeY, phase: .release)
@@ -751,12 +782,6 @@ final class RemoteController: ObservableObject {
 
         touchVirtualX = max(0, min(1000, nextX))
         touchVirtualY = max(0, min(1000, nextY))
-        scrollDirty = true
-
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - touchLastSendTime >= (1.0 / 60.0) else { return }
-        touchLastSendTime = now
-        scrollDirty = false
 
         let x = Int(touchVirtualX.rounded())
         let y = Int(touchVirtualY.rounded())
@@ -772,10 +797,23 @@ final class RemoteController: ObservableObject {
         guard touchActive else { return }
         touchActive = false
 
+        // Flush any small remaining sub-frame delta gently before releasing
+        if scrollDirty {
+            let scale: Double = 1.45
+            let maxStep: Double = 36.0
+            let stepX = max(-maxStep, min(maxStep, scrollPendingDX * scale))
+            let stepY = max(-maxStep, min(maxStep, scrollPendingDY * scale))
+            touchVirtualX = max(0, min(1000, touchVirtualX + stepX))
+            touchVirtualY = max(0, min(1000, touchVirtualY + stepY))
+        }
         let x = Int(touchVirtualX.rounded())
         let y = Int(touchVirtualY.rounded())
         let flushHold = scrollDirty
         scrollDirty = false
+        scrollPendingDX = 0
+        scrollPendingDY = 0
+        scrollSmoothedDX = 0
+        scrollSmoothedDY = 0
         Task {
             guard let comp = companionClient else { return }
             if flushHold {
