@@ -272,10 +272,11 @@ enum MRPMessageBuilder {
         wrap(type: .playbackQueueRequest, extensionField: 37) { r in
             r.writeInt(field: 1, value: Int64(location))
             r.writeInt(field: 2, value: 1)
-            r.writeBool(field: 3, value: true)
-            r.writeDouble(field: 4, value: width)
-            r.writeDouble(field: 5, value: height)
-            r.writeBool(field: 13, value: true)
+            r.writeBool(field: 3, value: true)     // includeMetadata
+            r.writeDouble(field: 4, value: width)  // artworkWidth
+            r.writeDouble(field: 5, value: height) // artworkHeight
+            r.writeBool(field: 13, value: true)    // returnContentItemAssetsInUserCompletion
+            r.writeBool(field: 15, value: true)    // includeInfo
         }
     }
 
@@ -365,6 +366,20 @@ struct MRPContentMetadata {
         m.seriesName = r.first(63)?.stringValue
         m.mediaType = r.first(64)?.intValue
         m.elapsedTimeTimestamp = r.first(74)?.doubleValue
+        return m
+    }
+
+    /// Parses legacy MRP NowPlayingInfo (SetStateMessage field 1) as fallback metadata.
+    static func parseNowPlayingInfo(_ data: Data) -> MRPContentMetadata {
+        let r = ProtoReader(data: data)
+        var m = MRPContentMetadata()
+        m.albumName = r.first(1)?.stringValue
+        m.trackArtistName = r.first(2)?.stringValue
+        m.duration = r.first(3)?.doubleValue
+        m.elapsedTime = r.first(4)?.doubleValue
+        m.playbackRate = r.first(6)?.floatValue
+        m.title = r.first(9)?.stringValue
+        m.elapsedTimeTimestamp = r.first(10)?.doubleValue
         return m
     }
 }

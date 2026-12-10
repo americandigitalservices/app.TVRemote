@@ -388,6 +388,8 @@ actor AirPlayMRPClient {
         var playbackState: Int64?
         var items: [MRPContentItem] = []
         var location: Int = 0
+        var fallbackMetadata: MRPContentMetadata?
+        var hasBeenPlaying: Bool = false
     }
     private struct TrackedClient {
         var bundleId: String
@@ -400,6 +402,7 @@ actor AirPlayMRPClient {
     private var activeClientBundleId: String?
     private var cachedArtworkByItemId: [String: Data] = [:]
     private var pendingArtworkItemId: String?
+    private var lastQueueRequestTime: TimeInterval = 0
 
     private var onNowPlayingUpdate: (@Sendable (NowPlayingInfo) -> Void)?
     private var onKeyboardFocusChange: (@Sendable (Bool) -> Void)?
@@ -643,6 +646,9 @@ actor AirPlayMRPClient {
         dsChannel.sendProtobuf(MRPMessageBuilder.setConnectionStateConnected())
         dsChannel.sendProtobuf(MRPMessageBuilder.clientUpdatesConfig())
         dsChannel.sendProtobuf(MRPMessageBuilder.getKeyboardSession())
+        // Request the current playback queue immediately in case media is already playing/paused
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        dsChannel.sendProtobuf(MRPMessageBuilder.playbackQueueRequest(location: 0))
     }
 
     func disconnect() {
@@ -772,6 +778,9 @@ actor AirPlayMRPClient {
                 if let pathData = r.first(1)?.dataValue {
                     let path = MRPPlayerPath.parse(pathData)
                     ensureClient(bundleId: path.clientBundleId, displayName: path.clientDisplayName)
+                    if !path.clientBundleId.isEmpty {
+                        activeClientBundleId = path.clientBundleId
+                    }
                     clients[path.clientBundleId]?.activePlayerId = path.playerId
                     emitNowPlaying()
                 }
@@ -841,37 +850,85 @@ actor AirPlayMRPClient {
             return
         }
 
-        ensureClient(bundleId: path.clientBundleId, displayName: path.clientDisplayName)
+        let displayName = path.clientDisplayName ?? r.first(5)?.stringValue
+        ensureClient(bundleId: path.clientBundleId, displayName: displayName)
         if activeClientBundleId == nil { activeClientBundleId = path.clientBundleId }
 
         var player = clients[path.clientBundleId]?.players[path.playerId] ?? TrackedPlayer()
         if let pbState = r.first(6)?.intValue {
             player.playbackState = pbState
+            if pbState == 1 {
+                player.hasBeenPlaying = true
+                activeClientBundleId = path.clientBundleId
+                clients[path.clientBundleId]?.activePlayerId = path.playerId
+            } else if pbState == 2, path.clientBundleId != "com.apple.TVMusic" {
+                if activeClientBundleId == nil || activeClientBundleId == "com.apple.TVMusic" {
+                    activeClientBundleId = path.clientBundleId
+                }
+                clients[path.clientBundleId]?.activePlayerId = path.playerId
+            } else if pbState == 3 {
+                player.hasBeenPlaying = false
+            }
+        }
+        if let npInfoData = r.first(1)?.dataValue {
+            let parsed = MRPContentMetadata.parseNowPlayingInfo(npInfoData)
+            if var existing = player.fallbackMetadata {
+                existing.merge(from: parsed)
+                player.fallbackMetadata = existing
+            } else {
+                player.fallbackMetadata = parsed
+            }
         }
         if let queueData = r.first(3)?.dataValue {
             let qr = ProtoReader(data: queueData)
             if let loc = qr.first(1)?.intValue { player.location = Int(loc) }
             let rawItems = qr.all(2).compactMap(\.dataValue).map(MRPContentItem.parse)
             if !rawItems.isEmpty {
-                player.items = rawItems
-                for item in rawItems {
-                    if let art = item.artworkData, !art.isEmpty {
-                        cachedArtworkByItemId[item.identifier] = art
+                let existingById = Dictionary(player.items.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+                player.items = rawItems.map { item in
+                    var merged = item
+                    if let prev = existingById[item.identifier] {
+                        var combinedMeta = prev.metadata
+                        combinedMeta.merge(from: item.metadata)
+                        merged.metadata = combinedMeta
+                        if merged.artworkData == nil || merged.artworkData?.isEmpty == true {
+                            merged.artworkData = prev.artworkData
+                        }
                     }
+                    if let art = merged.artworkData, !art.isEmpty {
+                        cachedArtworkByItemId[merged.identifier] = art
+                    }
+                    return merged
+                }
+                if !path.playerId.isEmpty {
+                    clients[path.clientBundleId]?.activePlayerId = path.playerId
                 }
             }
         }
         clients[path.clientBundleId]?.players[path.playerId] = player
 
+        // If playback is active/paused but queue items haven't arrived yet, request the playback queue
+        let now = ProcessInfo.processInfo.systemUptime
+        if player.items.isEmpty,
+           let pb = player.playbackState, (pb == 1 || pb == 2 || pb == 4 || pb == 5),
+           now - lastQueueRequestTime >= 1.5 {
+            lastQueueRequestTime = now
+            dataChannel?.sendProtobuf(MRPMessageBuilder.playbackQueueRequest(location: player.location))
+        }
+
         // If artwork is available for current item and not yet cached, request it
-        if player.location < player.items.count {
-            let current = player.items[player.location]
-            if current.metadata.artworkAvailable == true,
-               cachedArtworkByItemId[current.identifier] == nil,
-               pendingArtworkItemId != current.identifier {
-                pendingArtworkItemId = current.identifier
-                dataChannel?.sendProtobuf(MRPMessageBuilder.playbackQueueRequest(location: player.location))
+        let currentItemForArt: MRPContentItem? = {
+            if player.location >= 0, player.location < player.items.count {
+                return player.items[player.location]
             }
+            return player.items.first
+        }()
+        if let current = currentItemForArt,
+           current.metadata.artworkAvailable == true,
+           cachedArtworkByItemId[current.identifier] == nil,
+           pendingArtworkItemId != current.identifier {
+            pendingArtworkItemId = current.identifier
+            dataChannel?.sendProtobuf(MRPMessageBuilder.playbackQueueRequest(location: player.location))
         }
 
         emitNowPlaying()
@@ -895,8 +952,9 @@ actor AirPlayMRPClient {
             return
         }
 
-        guard var client = clients[targetBundle],
-              var player = client.players[targetPlayer] else { return }
+        ensureClient(bundleId: targetBundle, displayName: nil)
+        guard var client = clients[targetBundle] else { return }
+        var player = client.players[targetPlayer] ?? TrackedPlayer()
 
         for upd in updatedItems {
             if let art = upd.artworkData, !art.isEmpty {
@@ -907,19 +965,28 @@ actor AirPlayMRPClient {
                 if let art = upd.artworkData, !art.isEmpty {
                     player.items[idx].artworkData = art
                 }
+            } else if player.items.isEmpty {
+                player.items = [upd]
+                player.location = 0
+            } else {
+                player.items.append(upd)
             }
         }
         client.players[targetPlayer] = player
         clients[targetBundle] = client
 
-        if player.location < player.items.count {
-            let current = player.items[player.location]
-            if current.metadata.artworkAvailable == true,
-               cachedArtworkByItemId[current.identifier] == nil,
-               pendingArtworkItemId != current.identifier {
-                pendingArtworkItemId = current.identifier
-                dataChannel?.sendProtobuf(MRPMessageBuilder.playbackQueueRequest(location: player.location))
+        let currentItemForArt: MRPContentItem? = {
+            if player.location >= 0, player.location < player.items.count {
+                return player.items[player.location]
             }
+            return player.items.first
+        }()
+        if let current = currentItemForArt,
+           current.metadata.artworkAvailable == true,
+           cachedArtworkByItemId[current.identifier] == nil,
+           pendingArtworkItemId != current.identifier {
+            pendingArtworkItemId = current.identifier
+            dataChannel?.sendProtobuf(MRPMessageBuilder.playbackQueueRequest(location: player.location))
         }
 
         emitNowPlaying()
@@ -930,39 +997,107 @@ actor AirPlayMRPClient {
         onNowPlayingUpdate?(info)
     }
 
-    func buildNowPlayingSnapshot() -> NowPlayingInfo {
-        guard let bundle = activeClientBundleId,
-              let client = clients[bundle] else {
-            return NowPlayingInfo(
-                connected: isConnected,
-                title: nil, artist: nil, album: nil,
-                mediaType: nil, deviceState: "Idle",
-                position: nil, totalTime: nil,
-                appName: nil, appId: nil,
-                artworkBase64: nil, error: nil
-            )
-        }
-
-        let player = client.players[client.activePlayerId]
+    private func resolvePlayerAndMeta(for client: TrackedClient) -> (player: TrackedPlayer?, item: MRPContentItem?, meta: MRPContentMetadata?, state: String) {
+        let primaryPlayer = client.players[client.activePlayerId]
             ?? client.players["MediaRemote-DefaultPlayer"]
             ?? client.players.values.first
-
-        let currentItem: MRPContentItem? = {
-            guard let p = player, p.location >= 0, p.location < p.items.count else { return nil }
-            return p.items[p.location]
+        let player: TrackedPlayer? = {
+            if let p = primaryPlayer, !p.items.isEmpty || p.fallbackMetadata != nil || p.playbackState == 1 || p.playbackState == 2 {
+                return p
+            }
+            return client.players.values.first(where: { !$0.items.isEmpty || $0.fallbackMetadata != nil || $0.playbackState == 1 || $0.playbackState == 2 }) ?? primaryPlayer
         }()
 
-        let meta = currentItem?.metadata
+        let currentItem: MRPContentItem? = {
+            guard let p = player else { return nil }
+            if p.location >= 0, p.location < p.items.count {
+                return p.items[p.location]
+            }
+            return p.items.first
+        }()
+
+        let meta: MRPContentMetadata? = {
+            if var itemMeta = currentItem?.metadata {
+                if let fb = player?.fallbackMetadata {
+                    var combined = fb
+                    combined.merge(from: itemMeta)
+                    itemMeta = combined
+                }
+                return itemMeta
+            }
+            return player?.fallbackMetadata
+        }()
+
         let stateStr: String = {
             switch player?.playbackState {
             case 1: return "Playing"
-            case 2: return (meta?.title?.isEmpty == false) ? "Paused" : "Idle"
+            case 2:
+                // com.apple.TVMusic is always registered as tvOS's default system client in state 2 with no metadata when idle.
+                // Third-party apps like Netflix send playbackState=2 with no metadata when genuinely Paused.
+                if client.bundleId == "com.apple.TVMusic" {
+                    return (meta != nil || player?.hasBeenPlaying == true) ? "Paused" : "Idle"
+                }
+                return "Paused"
             case 3: return "Stopped"
             case 4: return "Loading"
             case 5: return "Seeking"
             default: return "Idle"
             }
         }()
+
+        return (player, currentItem, meta, stateStr)
+    }
+
+    func buildNowPlayingSnapshot() -> NowPlayingInfo {
+        let idleSnapshot = NowPlayingInfo(
+            connected: isConnected,
+            title: nil, artist: nil, album: nil,
+            mediaType: nil, deviceState: "Idle",
+            position: nil, totalTime: nil,
+            appName: nil, appId: nil,
+            artworkBase64: nil, error: nil
+        )
+
+        // Pick the active client, falling back to any other actively Playing/Paused client
+        // so an idle default client (like com.apple.TVMusic) never masks Netflix/YouTube on launch.
+        var chosenBundle = activeClientBundleId
+        if let b = chosenBundle, let c = clients[b] {
+            let st = resolvePlayerAndMeta(for: c).state
+            if st == "Idle" || st == "Stopped" {
+                chosenBundle = nil
+            }
+        } else {
+            chosenBundle = nil
+        }
+
+        if chosenBundle == nil {
+            if let playing = clients.values.first(where: {
+                let st = resolvePlayerAndMeta(for: $0).state
+                return st == "Playing" || st == "Loading" || st == "Seeking"
+            }) {
+                chosenBundle = playing.bundleId
+            } else if let paused = clients.values.first(where: {
+                resolvePlayerAndMeta(for: $0).state == "Paused"
+            }) {
+                chosenBundle = paused.bundleId
+            } else {
+                chosenBundle = activeClientBundleId
+            }
+        }
+
+        guard let bundle = chosenBundle,
+              let client = clients[bundle] else {
+            return idleSnapshot
+        }
+
+        let (_, currentItem, meta, stateStr) = resolvePlayerAndMeta(for: client)
+
+        // Don't show tvOS's default idle Music client as if the user opened Music
+        if (stateStr == "Idle" || stateStr == "Stopped"),
+           bundle == "com.apple.TVMusic",
+           meta == nil {
+            return idleSnapshot
+        }
 
         let totalSec: Int? = {
             guard let d = meta?.duration, !d.isNaN, d > 0 else { return nil }
