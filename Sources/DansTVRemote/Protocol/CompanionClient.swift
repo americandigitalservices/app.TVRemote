@@ -210,7 +210,7 @@ actor CompanionClient {
             "_clFl": .int(128),
             "_i": .string(clientIdStr.replacingOccurrences(of: "-", with: "").prefix(12).lowercased()),
             "_idsID": .string(clientIdStr),
-            "_pubID": .string("AA:BB:CC:DD:EE:FF"),
+            "_pubID": .string(DeviceIdentity.localMAC),
             "_sf": .int(256),
             "_sv": .string("170.18"),
             "model": .string("MacBookPro18,1"),
@@ -443,6 +443,9 @@ actor CompanionClient {
 
     private func handleSocketClosed() {
         let wasConnected = tcp != nil
+        if wasConnected {
+            AppLog.companion.info("Companion socket closed for \(self.host, privacy: .public)")
+        }
         tcp = nil
         keepAliveTask?.cancel()
         keepAliveTask = nil
@@ -524,15 +527,37 @@ actor CompanionClient {
         try await tcp.send(header + wirePayload)
     }
 
-    private func waitForFrame(type: UInt8) async throws -> [String: OPACKValue] {
+    private func waitForFrame(type: UInt8, timeoutSeconds: TimeInterval = 10.0) async throws -> [String: OPACKValue] {
         try await withCheckedThrowingContinuation { cont in
             pendingByFrame[type] = cont
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                await self?.expireFrameWaiter(type: type)
+            }
         }
     }
 
-    private func waitForXID(_ xid: Int64) async throws -> [String: OPACKValue] {
+    private func expireFrameWaiter(type: UInt8) {
+        if let cont = pendingByFrame.removeValue(forKey: type) {
+            AppLog.companion.warning("Companion auth frame \(type) timed out")
+            cont.resume(throwing: HAPError.protocolError("Timed out waiting for Apple TV response"))
+        }
+    }
+
+    private func waitForXID(_ xid: Int64, timeoutSeconds: TimeInterval = 5.0) async throws -> [String: OPACKValue] {
         try await withCheckedThrowingContinuation { cont in
             pendingByXID[xid] = cont
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                await self?.expireXIDWaiter(xid)
+            }
+        }
+    }
+
+    private func expireXIDWaiter(_ xid: Int64) {
+        if let cont = pendingByXID.removeValue(forKey: xid) {
+            AppLog.companion.warning("Companion request xid=\(xid) timed out")
+            cont.resume(throwing: HAPError.protocolError("Apple TV request timed out"))
         }
     }
 

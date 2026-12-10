@@ -1,0 +1,30 @@
+import Foundation
+import os
+
+enum AppLog {
+    private static let subsystem = "com.americandigitalservices.DansTVRemote"
+
+    static let app = Logger(subsystem: subsystem, category: "app")
+    static let discovery = Logger(subsystem: subsystem, category: "discovery")
+    static let companion = Logger(subsystem: subsystem, category: "companion")
+    static let airplay = Logger(subsystem: subsystem, category: "airplay")
+    static let icons = Logger(subsystem: subsystem, category: "icons")
+}
+
+/// Provides a stable per-Mac locally-administered MAC address so multiple Macs
+/// running DansTVRemote on the same LAN do not collide on hardcoded identifiers.
+enum DeviceIdentity {
+    private static let macKey = "localVirtualMACAddress"
+
+    static let localMAC: String = {
+        if let existing = UserDefaults.standard.string(forKey: macKey), !existing.isEmpty {
+            return existing
+        }
+        var bytes = (0..<6).map { _ in UInt8.random(in: 0...255) }
+        // Set locally-administered bit (bit 1) and clear multicast bit (bit 0)
+        bytes[0] = (bytes[0] | 0x02) & 0xFE
+        let mac = bytes.map { String(format: "%02X", $0) }.joined(separator: ":")
+        UserDefaults.standard.set(mac, forKey: macKey)
+        return mac
+    }()
+}

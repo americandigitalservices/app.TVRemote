@@ -95,8 +95,21 @@ struct FloatingWindowConfigurator: NSViewRepresentable {
     private static let posXKey = "floatingRemoteOriginX"
     private static let posYKey = "floatingRemoteOriginY"
 
+    final class Coordinator {
+        var moveObserver: NSObjectProtocol?
+
+        deinit {
+            if let moveObserver {
+                NotificationCenter.default.removeObserver(moveObserver)
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
+        let coordinator = context.coordinator
         DispatchQueue.main.async {
             guard let window = view.window else { return }
             window.level = .floating
@@ -114,8 +127,11 @@ struct FloatingWindowConfigurator: NSViewRepresentable {
                 }
             }
 
-            // Save position whenever moved
-            NotificationCenter.default.addObserver(
+            // Save position whenever moved (cleanly removed when window dismantles)
+            if let existing = coordinator.moveObserver {
+                NotificationCenter.default.removeObserver(existing)
+            }
+            coordinator.moveObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.didMoveNotification,
                 object: window,
                 queue: .main
@@ -129,4 +145,11 @@ struct FloatingWindowConfigurator: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        if let observer = coordinator.moveObserver {
+            NotificationCenter.default.removeObserver(observer)
+            coordinator.moveObserver = nil
+        }
+    }
 }
