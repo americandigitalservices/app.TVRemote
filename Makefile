@@ -5,7 +5,7 @@ LEGACY_APP_NAME := AppleTVRemote
 LEGACY_BUNDLE_ID := com.americandigitalservices.AppleTVRemote
 VERSION ?= 1.0.0
 TEAM_ID ?= 9ZXF22A8H2
-NOTARY_PROFILE ?= DansTVRemote-Notary
+NOTARY_PROFILE ?= notary-profile
 
 .DEFAULT_GOAL := help
 .PHONY: help build test unit-test dmg release clean
