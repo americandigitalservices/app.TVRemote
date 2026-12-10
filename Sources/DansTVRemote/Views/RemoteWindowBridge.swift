@@ -93,12 +93,14 @@ struct RemoteWindowAnchor: NSViewRepresentable {
     let onFeedback: (String) -> Void
     let onToggleKeyboardBar: () -> Void
     let onUnfocusTextField: () -> Void
+    var onScreenHeightChange: ((CGFloat) -> Void)? = nil
 
     func makeNSView(context: Context) -> WindowObserverNSView {
         let view = WindowObserverNSView()
         view.onWindowChange = { [self] window in
             sync(window: window)
         }
+        view.onScreenHeightChange = onScreenHeightChange
         return view
     }
 
@@ -106,8 +108,12 @@ struct RemoteWindowAnchor: NSViewRepresentable {
         nsView.onWindowChange = { [self] window in
             sync(window: window)
         }
+        nsView.onScreenHeightChange = onScreenHeightChange
         if let window = nsView.window {
             sync(window: window)
+            if let h = window.screen?.frame.height, let cb = onScreenHeightChange {
+                Task { @MainActor in cb(h) }
+            }
         }
     }
 
@@ -139,9 +145,15 @@ struct RemoteWindowAnchor: NSViewRepresentable {
 final class WindowObserverNSView: NSView {
     weak var lastWindow: NSWindow?
     var onWindowChange: ((NSWindow) -> Void)?
+    var onScreenHeightChange: ((CGFloat) -> Void)?
+    private var screenObserver: NSObjectProtocol?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+            self.screenObserver = nil
+        }
         if let prev = lastWindow, prev !== window {
             Task { @MainActor in
                 RemoteKeyboardRouter.shared.unregister(window: prev)
@@ -150,6 +162,24 @@ final class WindowObserverNSView: NSView {
         lastWindow = window
         if let window {
             onWindowChange?(window)
+            if let h = window.screen?.frame.height, let cb = onScreenHeightChange {
+                Task { @MainActor in cb(h) }
+            }
+            screenObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeScreenNotification,
+                object: window,
+                queue: .main
+            ) { [weak self, weak window] _ in
+                if let h = window?.screen?.frame.height {
+                    self?.onScreenHeightChange?(h)
+                }
+            }
+        }
+    }
+
+    deinit {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
         }
     }
 }

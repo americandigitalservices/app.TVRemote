@@ -28,6 +28,7 @@ struct RemoteView: View {
     @State private var isDraggingTouchpad = false
     @State private var isScrollingTouchpad = false
     @State private var isHoveringClickpad = false
+    @State private var hostScreenHeight: CGFloat = NSScreen.main?.frame.height ?? 900
     @FocusState private var isTextFieldFocused: Bool
 
     var body: some View {
@@ -74,6 +75,11 @@ struct RemoteView: View {
                 },
                 onUnfocusTextField: {
                     isTextFieldFocused = false
+                },
+                onScreenHeightChange: { height in
+                    if abs(hostScreenHeight - height) > 1 {
+                        hostScreenHeight = height
+                    }
                 }
             )
         )
@@ -916,9 +922,21 @@ struct RemoteView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .frame(height: 240)
+                .frame(height: appsScrollHeight)
             }
         }
+    }
+
+    /// Computes a taller height for the Apps grid without affecting the Remote tab,
+    /// capping the total Apps panel height at 50% of the active screen's height.
+    private var appsScrollHeight: CGFloat {
+        let screenH = hostScreenHeight > 0 ? hostScreenHeight : (NSScreen.main?.frame.height ?? 900)
+        // Header + tab bar + search field + footer + vertical paddings/spacings ≈ 166pt
+        let nonGridChrome: CGFloat = 166
+        let maxScrollH = max(240, floor(screenH * 0.5) - nonGridChrome)
+        let rowCount = max(1, Int(ceil(Double(controller.apps.count) / 4.0)))
+        let contentH = CGFloat(rowCount) * 74 + 8
+        return min(max(240, contentH), maxScrollH)
     }
 
     // MARK: - Footer
