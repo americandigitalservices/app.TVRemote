@@ -204,23 +204,7 @@ struct RemoteView: View {
     private func nowPlayingCard(_ np: NowPlayingInfo) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 10) {
-                if let b64 = np.artworkBase64,
-                   let data = Data(base64Encoded: b64),
-                   let nsImage = NSImage(data: data) {
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: 42, height: 42)
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
-                } else {
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 42, height: 42)
-                        .overlay(
-                            Image(systemName: "tv")
-                                .foregroundColor(.secondary)
-                        )
-                }
+                NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(np.title ?? np.appName ?? "Now Playing")
@@ -1132,6 +1116,80 @@ private struct PowerButton: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             if feedbackColor == color {
                 feedbackColor = nil
+            }
+        }
+    }
+}
+
+// MARK: - Now Playing Artwork + App Icon Badge
+
+private struct NowPlayingArtworkView: View {
+    let np: NowPlayingInfo
+    @ObservedObject var iconLoader: AppIconLoader
+
+    var body: some View {
+        let mediaArtwork: NSImage? = {
+            guard let b64 = np.artworkBase64,
+                  let data = Data(base64Encoded: b64) else { return nil }
+            return NSImage(data: data)
+        }()
+        let appIcon: NSImage? = np.appId.flatMap { iconLoader.icons[$0] }
+
+        ZStack(alignment: .bottomTrailing) {
+            if let mediaArtwork {
+                Image(nsImage: mediaArtwork)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                if let appIcon {
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 16, height: 16)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .stroke(Color(red: 0.09, green: 0.09, blue: 0.11), lineWidth: 1.5)
+                        )
+                        .offset(x: 3, y: 3)
+                }
+            } else if let appIcon {
+                let isWide = appIcon.size.width > appIcon.size.height * 1.15
+                if isWide {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .frame(width: 42, height: 42)
+                        .overlay(
+                            Image(nsImage: appIcon)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .padding(3)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                } else {
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 42, height: 42)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+            } else {
+                let symbol = np.appId.flatMap { AppIconLoader.builtInSymbols[$0] } ?? "tv"
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: 42, height: 42)
+                    .overlay(
+                        Image(systemName: symbol)
+                            .foregroundColor(.secondary)
+                    )
+            }
+        }
+        .frame(width: 42, height: 42)
+        .task(id: np.appId) {
+            if let appId = np.appId, !appId.isEmpty {
+                iconLoader.loadIcons(for: [TVApp(id: appId, name: np.appName ?? appId)])
             }
         }
     }

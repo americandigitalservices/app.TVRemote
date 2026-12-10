@@ -911,6 +911,17 @@ actor AirPlayMRPClient {
         }
         client.players[targetPlayer] = player
         clients[targetBundle] = client
+
+        if player.location < player.items.count {
+            let current = player.items[player.location]
+            if current.metadata.artworkAvailable == true,
+               cachedArtworkByItemId[current.identifier] == nil,
+               pendingArtworkItemId != current.identifier {
+                pendingArtworkItemId = current.identifier
+                dataChannel?.sendProtobuf(MRPMessageBuilder.playbackQueueRequest(location: player.location))
+            }
+        }
+
         emitNowPlaying()
     }
 
