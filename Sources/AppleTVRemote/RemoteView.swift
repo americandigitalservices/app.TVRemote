@@ -1010,27 +1010,41 @@ private struct AppTileView: View {
             VStack(spacing: 4) {
                 ZStack {
                     if let img = iconLoader.icons[app.id] {
-                        Image(nsImage: img)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 48, height: 34)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        let isWideBanner = img.size.width > img.size.height * 1.15
+                        if isWideBanner {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.white.opacity(0.08))
+                                .frame(width: 46, height: 46)
+                                .overlay(
+                                    Image(nsImage: img)
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .padding(3)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        } else {
+                            Image(nsImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 46, height: 46)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
                     } else if let symbol = AppIconLoader.builtInSymbols[app.id] {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Color.white.opacity(0.12))
-                            .frame(width: 48, height: 34)
+                            .frame(width: 46, height: 46)
                             .overlay(
                                 Image(systemName: symbol)
-                                    .font(.system(size: 16))
+                                    .font(.system(size: 18))
                                     .foregroundColor(.white.opacity(0.9))
                             )
                     } else {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Color.white.opacity(0.10))
-                            .frame(width: 48, height: 34)
+                            .frame(width: 46, height: 46)
                             .overlay(
                                 Text(String(app.name.prefix(2)).uppercased())
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 13, weight: .bold))
                                     .foregroundColor(.white.opacity(0.75))
                             )
                     }
