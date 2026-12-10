@@ -162,16 +162,18 @@ final class AirPlayEventChannel: @unchecked Sendable {
     private let tcp: TCPConnection
     private let session = HAPSession()
     private var buffer = Data()
+    private let onClosed: (@Sendable () -> Void)?
 
-    init(host: String, port: UInt16, outputKey: Data, inputKey: Data) {
+    init(host: String, port: UInt16, outputKey: Data, inputKey: Data, onClosed: (@Sendable () -> Void)? = nil) {
         self.tcp = TCPConnection(host: host, port: port, label: "airplay-events")
         self.session.enable(outputKey: outputKey, inputKey: inputKey)
+        self.onClosed = onClosed
     }
 
     func connect() async throws {
         tcp.setHandlers(
             onData: { [weak self] data in self?.handleData(data) },
-            onClosed: { _ in }
+            onClosed: { [weak self] _ in self?.onClosed?() }
         )
         try await tcp.connect()
     }
@@ -224,17 +226,26 @@ final class AirPlayDataStreamChannel: @unchecked Sendable {
     private var buffer = Data()
     private var sendSeqNo: UInt64 = UInt64.random(in: 0x1_0000_0000...0x1_FFFF_FFFF)
     private let onProtobuf: (Data) -> Void
+    private let onClosed: (@Sendable () -> Void)?
 
-    init(host: String, port: UInt16, outputKey: Data, inputKey: Data, onProtobuf: @escaping (Data) -> Void) {
+    init(
+        host: String,
+        port: UInt16,
+        outputKey: Data,
+        inputKey: Data,
+        onProtobuf: @escaping (Data) -> Void,
+        onClosed: (@Sendable () -> Void)? = nil
+    ) {
         self.tcp = TCPConnection(host: host, port: port, label: "airplay-datastream")
         self.session.enable(outputKey: outputKey, inputKey: inputKey)
         self.onProtobuf = onProtobuf
+        self.onClosed = onClosed
     }
 
     func connect() async throws {
         tcp.setHandlers(
             onData: { [weak self] data in self?.handleData(data) },
-            onClosed: { _ in }
+            onClosed: { [weak self] _ in self?.onClosed?() }
         )
         try await tcp.connect()
     }
@@ -406,6 +417,8 @@ actor AirPlayMRPClient {
 
     private var onNowPlayingUpdate: (@Sendable (NowPlayingInfo) -> Void)?
     private var onKeyboardFocusChange: (@Sendable (Bool) -> Void)?
+    private var onDisconnectHandler: (@Sendable () -> Void)?
+    private var intentionalDisconnect = false
 
     var isConnected: Bool { dataChannel != nil }
 
@@ -420,6 +433,10 @@ actor AirPlayMRPClient {
 
     func setKeyboardFocusHandler(_ handler: @escaping @Sendable (Bool) -> Void) {
         self.onKeyboardFocusChange = handler
+    }
+
+    func setDisconnectHandler(_ handler: @escaping @Sendable () -> Void) {
+        self.onDisconnectHandler = handler
     }
 
     // MARK: - Device /info probe (works without pairing!)
@@ -526,6 +543,7 @@ actor AirPlayMRPClient {
 
     func connect(credentials: HAPCredentials) async throws {
         disconnect()
+        intentionalDisconnect = false
         let conn = RawHTTPConnection(host: host, port: port)
         try await conn.connect()
         self.http = conn
@@ -575,10 +593,10 @@ actor AirPlayMRPClient {
             "sourceVersion": "550.10",
             "timingProtocol": "None",
             "model": "MacBookPro18,1",
-            "deviceID": "AA:BB:CC:DD:EE:FF",
+            "deviceID": DeviceIdentity.localMAC,
             "osVersion": "14.0",
             "osBuildVersion": "23A344",
-            "macAddress": "AA:BB:CC:DD:EE:FF",
+            "macAddress": DeviceIdentity.localMAC,
             "sessionUUID": UUID().uuidString.uppercased(),
             "name": hostName,
         ]
@@ -593,7 +611,15 @@ actor AirPlayMRPClient {
             outputInfo: "Events-Read-Encryption-Key",
             inputInfo: "Events-Write-Encryption-Key"
         )
-        let evChannel = AirPlayEventChannel(host: host, port: UInt16(eventPort), outputKey: evOut, inputKey: evIn)
+        let evChannel = AirPlayEventChannel(
+            host: host,
+            port: UInt16(eventPort),
+            outputKey: evOut,
+            inputKey: evIn,
+            onClosed: { [weak self] in
+                Task { await self?.handleUnexpectedDrop(reason: "event channel closed") }
+            }
+        )
         try await evChannel.connect()
         self.eventChannel = evChannel
 
@@ -631,6 +657,9 @@ actor AirPlayMRPClient {
             inputKey: dsIn,
             onProtobuf: { [weak self] pbData in
                 Task { await self?.handleMRPProtobuf(pbData) }
+            },
+            onClosed: { [weak self] in
+                Task { await self?.handleUnexpectedDrop(reason: "data stream closed") }
             }
         )
         try await dsChannel.connect()
@@ -652,6 +681,7 @@ actor AirPlayMRPClient {
     }
 
     func disconnect() {
+        intentionalDisconnect = true
         feedbackTask?.cancel()
         feedbackTask = nil
         dataChannel?.close()
@@ -663,6 +693,14 @@ actor AirPlayMRPClient {
         clients.removeAll()
         activeClientBundleId = nil
         cachedArtworkByItemId.removeAll()
+    }
+
+    private func handleUnexpectedDrop(reason: String) {
+        guard !intentionalDisconnect, dataChannel != nil || http != nil else { return }
+        AppLog.airplay.info("AirPlay/MRP dropped (\(reason, privacy: .public)) for \(self.host, privacy: .public)")
+        let handler = onDisconnectHandler
+        disconnect()
+        handler?()
     }
 
     func seek(to seconds: Int) {
@@ -729,10 +767,20 @@ actor AirPlayMRPClient {
     private func startFeedbackLoop() {
         feedbackTask?.cancel()
         feedbackTask = Task { [weak self] in
+            var consecutiveFailures = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard let self else { break }
-                _ = try? await self.rtspExchange(method: "POST", uri: "/feedback", bodyPlist: nil)
+                do {
+                    _ = try await self.rtspExchange(method: "POST", uri: "/feedback", bodyPlist: nil)
+                    consecutiveFailures = 0
+                } catch {
+                    consecutiveFailures += 1
+                    if consecutiveFailures >= 3 {
+                        await self.handleUnexpectedDrop(reason: "feedback failed 3x")
+                        break
+                    }
+                }
             }
         }
     }

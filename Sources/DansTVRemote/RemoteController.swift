@@ -24,6 +24,7 @@ enum PairingTarget: Equatable {
 @MainActor
 final class RemoteController: ObservableObject {
     @Published var isScanning = false
+    @Published var isConnecting = false
     @Published var devices: [AppleTVDevice] = []
     @Published var connectedDevice: AppleTVDevice?
     @Published var isAirPlayConnected = false
@@ -53,6 +54,8 @@ final class RemoteController: ObservableObject {
     private var pairingAirPlayClient: AirPlayMRPClient?
     private var nowPlayingTicker: Task<Void, Never>?
     private var isReconnectingCompanion = false
+    private var isReconnectingAirPlay = false
+    private var wakeObserver: NSObjectProtocol?
     private var lastHidTask: Task<Void, Never>?
     private var buttonDownTimestamps: [CompanionHidCommand: UInt64] = [:]
 
@@ -89,6 +92,7 @@ final class RemoteController: ObservableObject {
         self.appOrderFile = configDir.appendingPathComponent("app_order.json")
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         loadPersistence()
+        installWakeObserver()
         Task {
             await scanDevices()
             await autoConnectLastDeviceIfAvailable()
@@ -96,6 +100,10 @@ final class RemoteController: ObservableObject {
     }
 
     func shutdown() {
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
         nowPlayingTicker?.cancel()
         nowPlayingTicker = nil
         HotkeyManager.shared.unregister()
@@ -161,12 +169,35 @@ final class RemoteController: ObservableObject {
         }
     }
 
+    private func installWakeObserver() {
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                await self?.handleSystemWake()
+            }
+        }
+    }
+
+    private func handleSystemWake() async {
+        guard let device = connectedDevice else { return }
+        AppLog.app.info("System woke from sleep; verifying connection to \(device.name, privacy: .public)")
+        // Brief pause for Wi-Fi interface to re-associate after Mac wake
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        guard connectedDevice?.id == device.id else { return }
+        await connect(device: device)
+    }
+
     // MARK: - Persistence
 
     private func loadPersistence() {
         if let data = try? Data(contentsOf: credsFile),
            let decoded = try? JSONDecoder().decode([String: StoredDeviceCredentials].self, from: data) {
             credentialsByDeviceId = decoded
+            // Ensure existing credential files are restricted to owner read/write (0600)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: credsFile.path)
         }
         if let data = try? Data(contentsOf: hostsFile),
            let decoded = try? JSONDecoder().decode([String].self, from: data) {
@@ -181,7 +212,8 @@ final class RemoteController: ObservableObject {
     private func saveCredentials() {
         try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(credentialsByDeviceId) {
-            try? data.write(to: credsFile)
+            try? data.write(to: credsFile, options: [.atomic])
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: credsFile.path)
         }
     }
 
@@ -366,6 +398,8 @@ final class RemoteController: ObservableObject {
         }
 
         await disconnect()
+        isConnecting = true
+        defer { isConnecting = false }
 
         // 1. Connect Companion (primary remote control)
         statusMessage = "Connecting to \(device.name)..."
@@ -391,7 +425,22 @@ final class RemoteController: ObservableObject {
         Task { await fetchApps() }
 
         // 2. Connect AirPlay/MRP — try explicit AirPlay creds OR reuse Companion creds (1-PIN!)
-        let apCreds = stored.airplay ?? compCreds
+        await connectAirPlay(device: device, stored: stored, fallbackCompCreds: compCreds)
+    }
+
+    func reconnectAirPlay() async {
+        guard let device = connectedDevice,
+              let stored = credentialsByDeviceId[device.id],
+              let compCreds = stored.companion else { return }
+        await connectAirPlay(device: device, stored: stored, fallbackCompCreds: compCreds)
+    }
+
+    private func connectAirPlay(
+        device: AppleTVDevice,
+        stored: StoredDeviceCredentials,
+        fallbackCompCreds: HAPCredentials
+    ) async {
+        let apCreds = stored.airplay ?? fallbackCompCreds
         let ap = AirPlayMRPClient(host: device.address, port: device.airplayPort)
         await ap.setNowPlayingHandler { [weak self] info in
             Task { @MainActor in
@@ -403,6 +452,11 @@ final class RemoteController: ObservableObject {
                 self?.isKeyboardFocusedOnTV = focused
             }
         }
+        await ap.setDisconnectHandler { [weak self] in
+            Task { @MainActor in
+                await self?.handleAirPlayDropped()
+            }
+        }
         do {
             try await ap.connect(credentials: apCreds)
             self.airplayClient = ap
@@ -410,7 +464,7 @@ final class RemoteController: ObservableObject {
             // Persist reused creds if AirPlay accepted Companion creds directly!
             if stored.airplay == nil {
                 var updated = stored
-                updated.airplay = compCreds
+                updated.airplay = fallbackCompCreds
                 credentialsByDeviceId[device.id] = updated
                 saveCredentials()
                 refreshDeviceFlags()
@@ -418,8 +472,35 @@ final class RemoteController: ObservableObject {
             startNowPlayingTicker()
             statusMessage = "Connected to \(device.name) (Remote + Now Playing)"
         } catch {
+            AppLog.airplay.warning("AirPlay/MRP connect failed for \(device.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
             self.isAirPlayConnected = false
             statusMessage = "Connected to \(device.name)"
+        }
+    }
+
+    private func handleAirPlayDropped() async {
+        guard let device = connectedDevice,
+              !isReconnectingAirPlay,
+              let stored = credentialsByDeviceId[device.id],
+              let compCreds = stored.companion else { return }
+
+        isReconnectingAirPlay = true
+        defer { isReconnectingAirPlay = false }
+
+        nowPlayingTicker?.cancel()
+        nowPlayingTicker = nil
+        airplayClient = nil
+        isAirPlayConnected = false
+
+        let backoffDelaysNs: [UInt64] = [1_000_000_000, 2_500_000_000, 5_000_000_000]
+        for delay in backoffDelaysNs {
+            try? await Task.sleep(nanoseconds: delay)
+            guard connectedDevice?.id == device.id else { return }
+            await connectAirPlay(device: device, stored: stored, fallbackCompCreds: compCreds)
+            if isAirPlayConnected {
+                AppLog.airplay.info("Reconnected AirPlay/MRP to \(device.name, privacy: .public)")
+                return
+            }
         }
     }
 
