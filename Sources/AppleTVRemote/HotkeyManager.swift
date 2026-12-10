@@ -239,12 +239,15 @@ final class RemoteKeyboardRouter {
             let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
             if chars == "+" || chars == "=" {
                 controller.sendCommand("volume_up")
+                state.onFeedback("volume_up")
                 return true
             } else if chars == "-" {
                 controller.sendCommand("volume_down")
+                state.onFeedback("volume_down")
                 return true
             } else if chars == "m" {
                 controller.toggleMute()
+                state.onFeedback("mute")
                 return true
             } else if chars == "k" {
                 state.onToggleKeyboardBar()

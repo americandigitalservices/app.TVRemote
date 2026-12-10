@@ -33,12 +33,12 @@ struct RemoteView: View {
                 if let np = controller.nowPlaying, (np.title != nil || np.appName != nil) {
                     nowPlayingCard(np)
                 }
-                touchpadArea
-                primaryButtonsRow
-                mediaAndVolumeRow
+                siriClickpadArea
+                siriButtonMatrix
                 if showKeyboardBar {
                     keyboardInputBar
                 }
+                remoteUtilityRow
             } else {
                 appGridSection
             }
@@ -277,75 +277,102 @@ struct RemoteView: View {
         return String(format: "%d:%02d", m, s)
     }
 
-    // MARK: - 60Hz Continuous Touchpad / D-Pad
+    // MARK: - Siri Remote Circular Clickpad (60Hz Touchpad + D-Pad Ring)
 
-    private var touchpadArea: some View {
-        GeometryReader { geo in
-            ZStack {
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.10), Color.white.opacity(0.05)],
-                            startPoint: .top,
-                            endPoint: .bottom
+    private var siriClickpadArea: some View {
+        let diameter: CGFloat = 168
+        let centerDiameter: CGFloat = 76
+
+        return ZStack {
+            // Outer circular anodized clickpad ring
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.11), Color.white.opacity(0.05)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    Circle()
+                        .stroke(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(isDraggingTouchpad ? 0.34 : 0.22),
+                                    Color.white.opacity(isDraggingTouchpad ? 0.16 : 0.07)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 1
                         )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24)
-                            .stroke(isDraggingTouchpad ? Color.white.opacity(0.28) : Color.white.opacity(0.12), lineWidth: 1)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 24))
-                    .gesture(
-                        DragGesture(minimumDistance: 8)
-                            .onChanged { value in
-                                if !isDraggingTouchpad {
-                                    isDraggingTouchpad = true
-                                    controller.touchBegan()
-                                }
-                                let tr = CGPoint(x: value.translation.width, y: value.translation.height)
-                                controller.touchMoved(translation: tr, surfaceSize: geo.size)
+                )
+                .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+                .contentShape(Circle())
+                .gesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { value in
+                            if !isDraggingTouchpad {
+                                isDraggingTouchpad = true
+                                controller.touchBegan()
                             }
-                            .onEnded { value in
-                                isDraggingTouchpad = false
-                                let tr = CGPoint(x: value.translation.width, y: value.translation.height)
-                                let vel = CGPoint(x: value.velocity.width, y: value.velocity.height)
-                                controller.touchEnded(translation: tr, velocity: vel, surfaceSize: geo.size)
-                            }
-                    )
-
-                VStack(spacing: 0) {
-                    dpadButton(symbol: "chevron.up", action: "up")
-                    HStack(spacing: 0) {
-                        dpadButton(symbol: "chevron.left", action: "left")
-                        Button {
-                            triggerDirection("select")
-                        } label: {
-                            Circle()
-                                .fill(lastFeedback == "select" ? Color.white.opacity(0.28) : Color.white.opacity(0.12))
-                                .frame(width: 64, height: 64)
-                                .overlay(
-                                    Circle()
-                                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                                )
+                            let tr = CGPoint(x: value.translation.width, y: value.translation.height)
+                            controller.touchMoved(translation: tr, surfaceSize: CGSize(width: diameter, height: diameter))
                         }
-                        .buttonStyle(.plain)
-                        dpadButton(symbol: "chevron.right", action: "right")
+                        .onEnded { value in
+                            isDraggingTouchpad = false
+                            let tr = CGPoint(x: value.translation.width, y: value.translation.height)
+                            let vel = CGPoint(x: value.velocity.width, y: value.velocity.height)
+                            controller.touchEnded(translation: tr, velocity: vel, surfaceSize: CGSize(width: diameter, height: diameter))
+                        }
+                )
+
+            // Directional click ring + recessed center Select button
+            VStack(spacing: 0) {
+                ringDirectionButton(symbol: "chevron.up", action: "up", width: 64, height: 42)
+                HStack(spacing: 0) {
+                    ringDirectionButton(symbol: "chevron.left", action: "left", width: 42, height: 64)
+                    Button {
+                        triggerDirection("select")
+                    } label: {
+                        Circle()
+                            .fill(
+                                lastFeedback == "select"
+                                    ? Color.white.opacity(0.28)
+                                    : Color(red: 0.12, green: 0.12, blue: 0.15)
+                            )
+                            .frame(width: centerDiameter, height: centerDiameter)
+                            .overlay(
+                                Circle()
+                                    .stroke(
+                                        LinearGradient(
+                                            colors: [Color.white.opacity(0.18), Color.white.opacity(0.06)],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        ),
+                                        lineWidth: 1
+                                    )
+                            )
                     }
-                    dpadButton(symbol: "chevron.down", action: "down")
+                    .buttonStyle(.plain)
+                    .help("Select (Return)")
+                    ringDirectionButton(symbol: "chevron.right", action: "right", width: 42, height: 64)
                 }
+                ringDirectionButton(symbol: "chevron.down", action: "down", width: 64, height: 42)
             }
         }
-        .frame(height: 170)
+        .frame(width: diameter, height: diameter)
+        .padding(.vertical, 2)
     }
 
-    private func dpadButton(symbol: String, action: String) -> some View {
+    private func ringDirectionButton(symbol: String, action: String, width: CGFloat, height: CGFloat) -> some View {
         Button {
             triggerDirection(action)
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(lastFeedback == action ? .white : .white.opacity(0.6))
-                .frame(width: 58, height: 46)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(lastFeedback == action ? .white : .white.opacity(0.45))
+                .frame(width: width, height: height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -363,124 +390,191 @@ struct RemoteView: View {
         }
     }
 
-    // MARK: - Control Buttons
+    // MARK: - Siri Remote 2-Column Button Matrix
 
-    private var primaryButtonsRow: some View {
-        HStack(spacing: 10) {
-            remoteCircleButton(
-                symbol: "chevron.backward",
-                label: "Back (Esc / ⌫)",
-                highlighted: lastFeedback == "menu"
-            ) {
-                controller.sendCommand("menu")
-                flashFeedback("menu")
-            }
-            remoteCircleButton(
-                symbol: "tv",
-                label: "Home (Hold = Control Center)",
-                highlighted: lastFeedback == "home"
-            ) {
-                controller.sendCommand("home")
-                flashFeedback("home")
-            }
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.6).onEnded { _ in
-                    controller.sendCommand("home_hold")
+    private var siriButtonMatrix: some View {
+        let buttonSize: CGFloat = 50
+        let vSpacing: CGFloat = 12
+        let hSpacing: CGFloat = 34
+        let rockerHeight: CGFloat = buttonSize * 2 + vSpacing
+
+        return VStack(spacing: vSpacing) {
+            // Row 1: Back (<) | TV / Home
+            HStack(spacing: hSpacing) {
+                siriCircleButton(
+                    symbol: "chevron.backward",
+                    label: "Back (Esc / ⌫)",
+                    size: buttonSize,
+                    highlighted: lastFeedback == "menu"
+                ) {
+                    controller.sendCommand("menu")
+                    flashFeedback("menu")
                 }
-            )
-            remoteCircleButton(
-                symbol: "playpause.fill",
-                label: "Play/Pause (Space)",
-                highlighted: lastFeedback == "playPause"
-            ) {
-                controller.sendCommand("play_pause")
-                flashFeedback("playPause")
+
+                HoldActionCircleButton(
+                    symbol: "tv",
+                    size: buttonSize,
+                    highlighted: lastFeedback == "home",
+                    help: "Home (Hold = Control Center)",
+                    onTap: {
+                        controller.sendCommand("home")
+                        flashFeedback("home")
+                    },
+                    onHold: {
+                        controller.sendCommand("home_hold")
+                        flashFeedback("home")
+                    }
+                )
+            }
+
+            // Rows 2 & 3: [ Play/Pause over Mute ] | [ Vertical Volume Rocker (+/-) ]
+            HStack(alignment: .center, spacing: hSpacing) {
+                VStack(spacing: vSpacing) {
+                    siriCircleButton(
+                        symbol: "playpause.fill",
+                        label: "Play/Pause (Space)",
+                        size: buttonSize,
+                        highlighted: lastFeedback == "playPause"
+                    ) {
+                        controller.sendCommand("play_pause")
+                        flashFeedback("playPause")
+                    }
+
+                    siriCircleButton(
+                        symbol: "speaker.slash.fill",
+                        label: "Mute (M)",
+                        size: buttonSize,
+                        highlighted: lastFeedback == "mute"
+                    ) {
+                        controller.toggleMute()
+                        flashFeedback("mute")
+                    }
+                }
+
+                // Vertical Volume Rocker (+ / -)
+                VStack(spacing: 0) {
+                    Button {
+                        controller.sendCommand("volume_up")
+                        flashFeedback("volume_up")
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(width: buttonSize, height: (rockerHeight - 1) / 2)
+                            .background(lastFeedback == "volume_up" ? Color.white.opacity(0.24) : Color.clear)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Volume Up (+)")
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.14))
+                        .frame(width: 24, height: 1)
+
+                    Button {
+                        controller.sendCommand("volume_down")
+                        flashFeedback("volume_down")
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(width: buttonSize, height: (rockerHeight - 1) / 2)
+                            .background(lastFeedback == "volume_down" ? Color.white.opacity(0.24) : Color.clear)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Volume Down (-)")
+                }
+                .frame(width: buttonSize, height: rockerHeight)
+                .background(Color.white.opacity(0.09))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                )
             }
         }
+        .padding(.vertical, 2)
     }
 
-    private var mediaAndVolumeRow: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                smallPillButton(symbol: "gobackward.10", help: "Skip Back 10s") {
-                    controller.sendCommand("skip_backward")
-                }
-                smallPillButton(symbol: "goforward.10", help: "Skip Forward 10s") {
-                    controller.sendCommand("skip_forward")
-                }
-            }
-
-            Spacer()
-
-            // Mute + Volume rocker
-            HStack(spacing: 2) {
-                Button {
-                    controller.toggleMute()
-                } label: {
-                    Image(systemName: "speaker.slash.fill")
-                        .font(.system(size: 11))
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .help("Mute (M)")
-
-                Divider()
-                    .frame(height: 16)
-                    .background(Color.white.opacity(0.15))
-
-                Button {
-                    controller.sendCommand("volume_down")
-                } label: {
-                    Image(systemName: "speaker.wave.1.fill")
-                        .font(.system(size: 12))
-                        .frame(width: 34, height: 32)
-                }
-                .buttonStyle(.plain)
-                .help("Volume Down (-)")
-
-                Divider()
-                    .frame(height: 16)
-                    .background(Color.white.opacity(0.15))
-
-                Button {
-                    controller.sendCommand("volume_up")
-                } label: {
-                    Image(systemName: "speaker.wave.3.fill")
-                        .font(.system(size: 12))
-                        .frame(width: 34, height: 32)
-                }
-                .buttonStyle(.plain)
-                .help("Volume Up (+)")
-            }
-            .background(Color.white.opacity(0.08))
-            .clipShape(Capsule())
-        }
-    }
-
-    private func remoteCircleButton(
+    private func siriCircleButton(
         symbol: String,
         label: String,
+        size: CGFloat,
         highlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .medium))
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
+                .frame(width: size, height: size)
                 .background(highlighted ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                )
         }
         .buttonStyle(.plain)
         .help(label)
     }
 
-    private func smallPillButton(symbol: String, help: String, action: @escaping () -> Void) -> some View {
+    // MARK: - Skip 10s + Live Keyboard Utility Row
+
+    private var remoteUtilityRow: some View {
+        HStack(spacing: 8) {
+            smallPillButton(symbol: "gobackward.10", help: "Skip Back 10s", highlighted: lastFeedback == "skip_backward") {
+                controller.sendCommand("skip_backward")
+                flashFeedback("skip_backward")
+            }
+
+            Spacer()
+
+            Button {
+                showKeyboardBar.toggle()
+                if showKeyboardBar {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        isTextFieldFocused = true
+                    }
+                } else {
+                    textInput = ""
+                    controller.resetLiveText()
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "keyboard")
+                    Text("Keyboard")
+                    if controller.isKeyboardFocusedOnTV {
+                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                    }
+                }
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(showKeyboardBar ? Color.blue.opacity(0.45) : Color.white.opacity(0.08))
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Live Keyboard (K)")
+
+            Spacer()
+
+            smallPillButton(symbol: "goforward.10", help: "Skip Forward 10s", highlighted: lastFeedback == "skip_forward") {
+                controller.sendCommand("skip_forward")
+                flashFeedback("skip_forward")
+            }
+        }
+    }
+
+    private func smallPillButton(
+        symbol: String,
+        help: String,
+        highlighted: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13))
-                .frame(width: 38, height: 32)
-                .background(Color.white.opacity(0.08))
+                .frame(width: 38, height: 30)
+                .background(highlighted ? Color.white.opacity(0.24) : Color.white.opacity(0.08))
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -607,44 +701,7 @@ struct RemoteView: View {
     // MARK: - Footer
 
     private var footerBar: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                if selectedTab == .remote {
-                    Button {
-                        showKeyboardBar.toggle()
-                        if showKeyboardBar {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                isTextFieldFocused = true
-                            }
-                        } else {
-                            textInput = ""
-                            controller.resetLiveText()
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "keyboard")
-                            Text("Keyboard")
-                            if controller.isKeyboardFocusedOnTV {
-                                Circle().fill(Color.green).frame(width: 6, height: 6)
-                            }
-                        }
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(showKeyboardBar ? Color.blue.opacity(0.45) : Color.white.opacity(0.08))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Live Keyboard (K)")
-                }
-
-                Spacer()
-
-                Text("⌥⌘T")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundColor(.secondary.opacity(0.7))
-            }
-
+        HStack(spacing: 8) {
             if let err = controller.errorMessage {
                 Text(err)
                     .font(.system(size: 10))
@@ -657,7 +714,13 @@ struct RemoteView: View {
                     .foregroundColor(.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Spacer()
             }
+
+            Text("⌥⌘T")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(.secondary.opacity(0.7))
         }
     }
 
@@ -883,6 +946,82 @@ private final class WindowObserverNSView: NSView {
         if let window {
             onWindowChange?(window)
         }
+    }
+}
+
+// MARK: - Tap/Hold Circle Button (e.g. TV/Home + Hold for Control Center)
+
+private struct HoldActionCircleButton: View {
+    let symbol: String
+    let size: CGFloat
+    let highlighted: Bool
+    let help: String
+    let onTap: () -> Void
+    let onHold: () -> Void
+
+    private let holdDuration: TimeInterval = 0.6
+
+    @State private var isPressing = false
+    @State private var draggedOutside = false
+    @State private var didHold = false
+    @State private var holdTask: Task<Void, Never>?
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .medium))
+            .frame(width: size, height: size)
+            .background((highlighted || isPressing) ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
+            .clipShape(Circle())
+            .overlay(
+                Circle()
+                    .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+            )
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let hitRect = CGRect(x: -6, y: -6, width: size + 12, height: size + 12)
+                        let inside = hitRect.contains(value.location)
+
+                        if !isPressing {
+                            guard inside else { return }
+                            isPressing = true
+                            draggedOutside = false
+                            didHold = false
+                            holdTask?.cancel()
+                            holdTask = Task {
+                                try? await Task.sleep(nanoseconds: UInt64(holdDuration * 1_000_000_000))
+                                guard !Task.isCancelled else { return }
+                                await MainActor.run {
+                                    didHold = true
+                                    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                                    onHold()
+                                }
+                            }
+                        } else if !inside && !draggedOutside && !didHold {
+                            draggedOutside = true
+                            holdTask?.cancel()
+                            holdTask = nil
+                        }
+                    }
+                    .onEnded { value in
+                        holdTask?.cancel()
+                        holdTask = nil
+                        let hitRect = CGRect(x: -6, y: -6, width: size + 12, height: size + 12)
+                        let inside = hitRect.contains(value.location)
+
+                        if isPressing && !didHold && !draggedOutside && inside {
+                            onTap()
+                        }
+                        isPressing = false
+                        draggedOutside = false
+                    }
+            )
+            .onDisappear {
+                holdTask?.cancel()
+                holdTask = nil
+            }
+            .help(help)
     }
 }
 
