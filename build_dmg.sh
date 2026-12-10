@@ -5,14 +5,52 @@ cd "$(dirname "$0")"
 APP_NAME="DansTVRemote"
 VOL_NAME="Dan's TV Remote"
 VERSION="${1:-1.0.0}"
-SIGN_IDENTITY="${SIGN_IDENTITY:-Apple Development: Your Name (YOUR_CERT_ID)}"
+TEAM_ID="${TEAM_ID:-9ZXF22A8H2}"
+RELEASE="${RELEASE:-0}"
+NOTARIZE="${NOTARIZE:-0}"
+NOTARY_PROFILE="${NOTARY_PROFILE:-DansTVRemote-Notary}"
+SIGN_IDENTITY="${SIGN_IDENTITY:-}"
+
 DIST_DIR="dist"
 DMG_FINAL="${DIST_DIR}/${APP_NAME}-${VERSION}.dmg"
 DMG_RW="${DIST_DIR}/${APP_NAME}-${VERSION}-rw.dmg"
 STAGING_DIR="${DIST_DIR}/dmg-staging"
 
-echo "1) Building signed ${APP_NAME}.app..."
-./build_app.sh
+find_identity() {
+    local prefix="$1"
+    local match=""
+    if [ -n "$TEAM_ID" ]; then
+        match="$(security find-identity -v -p codesigning | grep -F "$prefix" | grep -F "($TEAM_ID)" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+    fi
+    if [ -z "$match" ]; then
+        match="$(security find-identity -v -p codesigning | grep -F "$prefix" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+    fi
+    printf '%s' "$match"
+}
+
+# Prefer Developer ID Application automatically if available in Keychain
+if [ -z "$SIGN_IDENTITY" ]; then
+    DEV_ID="$(find_identity "Developer ID Application:")"
+    if [ -n "$DEV_ID" ]; then
+        SIGN_IDENTITY="$DEV_ID"
+        RELEASE=1
+    elif [ "$RELEASE" = "1" ] || [ "$NOTARIZE" = "1" ]; then
+        echo "Error: Live release/notarization requires a 'Developer ID Application' certificate for team ${TEAM_ID}." >&2
+        echo "Install one in Xcode -> Settings -> Accounts -> Manage Certificates -> '+' -> Developer ID Application." >&2
+        exit 1
+    else
+        SIGN_IDENTITY="$(find_identity "Apple Development:")"
+        echo "Note: No 'Developer ID Application' cert found; signing local-only DMG with: ${SIGN_IDENTITY}"
+    fi
+fi
+
+if [ -z "$SIGN_IDENTITY" ]; then
+    echo "Error: No valid code signing identity found in Keychain." >&2
+    exit 1
+fi
+
+echo "1) Building signed ${APP_NAME}.app (RELEASE=${RELEASE})..."
+TEAM_ID="$TEAM_ID" RELEASE="$RELEASE" SIGN_IDENTITY="$SIGN_IDENTITY" ./build_app.sh
 
 echo "2) Preparing DMG staging folder..."
 rm -rf "$STAGING_DIR" "$DMG_RW" "$DMG_FINAL"
@@ -84,10 +122,29 @@ NSWorkspace.shared.setIcon(icon, forFile: "${DMG_FINAL}", options: [])
 SWIFT
 fi
 
-echo "6) Signing DMG for local use with: ${SIGN_IDENTITY}..."
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$DMG_FINAL"
+echo "6) Signing DMG with: ${SIGN_IDENTITY}..."
+if [ "$RELEASE" = "1" ]; then
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp "$DMG_FINAL"
+else
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$DMG_FINAL"
+fi
 codesign --verify --verbose=2 "$DMG_FINAL"
-codesign -dvv "$DMG_FINAL" 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|Format=" || true
+codesign -dvv "$DMG_FINAL" 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|Format=|Timestamp=" || true
+
+if [ "$NOTARIZE" = "1" ]; then
+    echo "7) Submitting DMG to Apple Notary Service (profile: ${NOTARY_PROFILE})..."
+    if ! xcrun notarytool submit "$DMG_FINAL" --keychain-profile "$NOTARY_PROFILE" --wait; then
+        echo "" >&2
+        echo "Notarization failed. If '${NOTARY_PROFILE}' is not saved in Keychain yet, run once:" >&2
+        echo "  xcrun notarytool store-credentials \"${NOTARY_PROFILE}\" --apple-id \"you@example.com\" --team-id \"${TEAM_ID}\" --password \"<app-specific-password>\"" >&2
+        exit 1
+    fi
+
+    echo "8) Stapling notarization ticket to DMG..."
+    xcrun stapler staple "$DMG_FINAL"
+    xcrun stapler validate "$DMG_FINAL"
+    spctl -a -t open --context context:primary-signature -v "$DMG_FINAL" || true
+fi
 
 ls -lh "$DMG_FINAL"
 echo "Done! Signed DMG ready at: $(pwd)/${DMG_FINAL}"
