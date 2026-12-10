@@ -61,6 +61,9 @@ final class RemoteController: ObservableObject {
     private var touchVirtualY: Double = 500
     private var touchLastSendTime: TimeInterval = 0
     private var touchSeqID: UInt64 = 0
+    private var scrollDirty = false
+    private var scrollIdleEndTask: Task<Void, Never>?
+    private var scrollLastDiscreteTime: TimeInterval = 0
 
     private var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
     private var knownHosts: [String] = []
@@ -616,6 +619,147 @@ final class RemoteController: ObservableObject {
             }
             guard self.touchSeqID == seq else { return }
             try? await companionClient?.sendTouch(x: lastX, y: lastY, phase: .release)
+        }
+    }
+
+    // MARK: - Trackpad Two-Finger Hover Scroll -> Siri Remote Touch
+
+    func handleClickpadScroll(_ event: NSEvent) -> Bool {
+        // Ignore macOS post-lift momentum so lifting fingers cleanly hands off to tvOS's own inertia
+        if !event.momentumPhase.isEmpty {
+            return true
+        }
+
+        // Map to physical finger travel direction (matching thumb movement on the physical Siri Remote)
+        let sign: Double = event.isDirectionInvertedFromDevice ? 1.0 : -1.0
+        let dx = Double(event.scrollingDeltaX) * sign
+        let dy = Double(event.scrollingDeltaY) * sign
+
+        // Non-precise (notched) mouse scroll wheel: map cleanly to discrete D-pad steps
+        if !event.hasPreciseScrollingDeltas {
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - scrollLastDiscreteTime >= 0.08 else { return true }
+            if abs(dy) >= abs(dx), abs(dy) > 0.1 {
+                scrollLastDiscreteTime = now
+                sendCommand(dy > 0 ? "down" : "up")
+            } else if abs(dx) > 0.1 {
+                scrollLastDiscreteTime = now
+                sendCommand(dx > 0 ? "right" : "left")
+            }
+            return true
+        }
+
+        switch event.phase {
+        case .began:
+            scrollTouchBegan()
+            if dx != 0 || dy != 0 {
+                scrollTouchMoved(deltaX: dx, deltaY: dy)
+            }
+        case .changed:
+            if !touchActive {
+                scrollTouchBegan()
+            }
+            scrollTouchMoved(deltaX: dx, deltaY: dy)
+        case .ended, .cancelled:
+            if touchActive {
+                if dx != 0 || dy != 0 {
+                    scrollTouchMoved(deltaX: dx, deltaY: dy)
+                }
+                scrollTouchEnded()
+            }
+        default:
+            // Fallback for external trackpads that emit precise deltas without phase flags
+            guard dx != 0 || dy != 0 else { return true }
+            if !touchActive {
+                scrollTouchBegan()
+            }
+            scrollTouchMoved(deltaX: dx, deltaY: dy)
+            scheduleScrollIdleEnd()
+        }
+        return true
+    }
+
+    private func scrollTouchBegan() {
+        scrollIdleEndTask?.cancel()
+        scrollIdleEndTask = nil
+        scrollDirty = false
+        touchBegan()
+    }
+
+    private func scrollTouchMoved(deltaX: Double, deltaY: Double) {
+        guard touchActive else { return }
+
+        // Tuned sensitivity so a gentle two-finger trackpad slide moves 1 item and a brisk swipe glides smoothly
+        let scale: Double = 3.2
+        let nextX = touchVirtualX + deltaX * scale
+        let nextY = touchVirtualY + deltaY * scale
+
+        // If continuously scrolling past an edge, seamlessly re-center the virtual finger
+        // so long lists keep scrolling without hitting the 0...1000 boundary.
+        let hitEdge = (nextX <= 20 && deltaX < 0)
+            || (nextX >= 980 && deltaX > 0)
+            || (nextY <= 20 && deltaY < 0)
+            || (nextY >= 980 && deltaY > 0)
+
+        if hitEdge {
+            let edgeX = Int(max(0, min(1000, nextX)).rounded())
+            let edgeY = Int(max(0, min(1000, nextY)).rounded())
+            touchVirtualX = 500
+            touchVirtualY = 500
+            touchLastSendTime = ProcessInfo.processInfo.systemUptime
+            scrollDirty = false
+            Task {
+                guard let comp = companionClient else { return }
+                try? await comp.sendTouch(x: edgeX, y: edgeY, phase: .release)
+                try? await comp.sendTouch(x: 500, y: 500, phase: .press)
+            }
+            return
+        }
+
+        touchVirtualX = max(0, min(1000, nextX))
+        touchVirtualY = max(0, min(1000, nextY))
+        scrollDirty = true
+
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - touchLastSendTime >= (1.0 / 60.0) else { return }
+        touchLastSendTime = now
+        scrollDirty = false
+
+        let x = Int(touchVirtualX.rounded())
+        let y = Int(touchVirtualY.rounded())
+        Task {
+            guard let comp = companionClient else { return }
+            try? await comp.sendTouch(x: x, y: y, phase: .hold)
+        }
+    }
+
+    func scrollTouchEnded() {
+        scrollIdleEndTask?.cancel()
+        scrollIdleEndTask = nil
+        guard touchActive else { return }
+        touchActive = false
+
+        let x = Int(touchVirtualX.rounded())
+        let y = Int(touchVirtualY.rounded())
+        let flushHold = scrollDirty
+        scrollDirty = false
+        Task {
+            guard let comp = companionClient else { return }
+            if flushHold {
+                try? await comp.sendTouch(x: x, y: y, phase: .hold)
+            }
+            try? await comp.sendTouch(x: x, y: y, phase: .release)
+        }
+    }
+
+    private func scheduleScrollIdleEnd() {
+        scrollIdleEndTask?.cancel()
+        scrollIdleEndTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self?.scrollTouchEnded()
+            }
         }
     }
 
