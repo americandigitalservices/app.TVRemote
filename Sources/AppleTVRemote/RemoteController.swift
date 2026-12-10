@@ -51,6 +51,8 @@ final class RemoteController: ObservableObject {
     private var pairingAirPlayClient: AirPlayMRPClient?
     private var nowPlayingTicker: Task<Void, Never>?
     private var isReconnectingCompanion = false
+    private var lastHidTask: Task<Void, Never>?
+    private var buttonDownTimestamps: [CompanionHidCommand: UInt64] = [:]
 
     // Continuous 60Hz touchpad streaming state
     private var touchActive = false
@@ -459,14 +461,26 @@ final class RemoteController: ObservableObject {
     }
 
     func sendButtonDown(_ command: CompanionHidCommand) {
-        Task {
+        let prev = lastHidTask
+        lastHidTask = Task {
+            _ = await prev?.value
             guard let comp = await ensureCompanionConnected() else { return }
+            self.buttonDownTimestamps[command] = DispatchTime.now().uptimeNanoseconds
             try? await comp.sendButtonDown(command)
         }
     }
 
     func sendButtonUp(_ command: CompanionHidCommand) {
-        Task {
+        let prev = lastHidTask
+        lastHidTask = Task {
+            _ = await prev?.value
+            if let downNs = self.buttonDownTimestamps.removeValue(forKey: command) {
+                let elapsed = DispatchTime.now().uptimeNanoseconds &- downNs
+                let minPressNs: UInt64 = 40_000_000
+                if elapsed < minPressNs {
+                    try? await Task.sleep(nanoseconds: minPressNs - elapsed)
+                }
+            }
             guard let comp = await ensureCompanionConnected() else { return }
             try? await comp.sendButtonUp(command)
         }

@@ -63,8 +63,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var controller: RemoteController?
     var onToggleFloating: (() -> Void)?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Register local keyboard monitor before MenuBarExtra opens so Escape (Back/Menu)
+        // is intercepted ahead of AppKit's menu-bar popover dismissal handlers.
+        Task { @MainActor in
+            RemoteKeyboardRouter.shared.install()
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            RemoteKeyboardRouter.shared.install()
+        }
         HotkeyManager.shared.setup { [weak self] in
             self?.onToggleFloating?()
         }

@@ -22,8 +22,6 @@ struct RemoteView: View {
     @State private var draggingAppId: String?
     @State private var lastFeedback: String? = nil
     @State private var isDraggingTouchpad = false
-    @State private var keyMonitor: Any?
-    @State private var heldHidCommand: CompanionHidCommand?
     @FocusState private var isTextFieldFocused: Bool
 
     var body: some View {
@@ -50,14 +48,33 @@ struct RemoteView: View {
         .padding(14)
         .frame(width: 292)
         .background(Color(red: 0.09, green: 0.09, blue: 0.11))
+        .background(
+            RemoteWindowAnchor(
+                controller: controller,
+                isRemoteTab: selectedTab == .remote,
+                isTextFieldFocused: isTextFieldFocused,
+                isDevicePickerOpen: showDevicePicker,
+                onFeedback: { action in
+                    flashFeedback(action)
+                },
+                onToggleKeyboardBar: {
+                    showKeyboardBar.toggle()
+                    if showKeyboardBar {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            isTextFieldFocused = true
+                        }
+                    } else {
+                        textInput = ""
+                        controller.resetLiveText()
+                    }
+                },
+                onUnfocusTextField: {
+                    isTextFieldFocused = false
+                }
+            )
+        )
         .foregroundColor(.white)
         .environment(\.colorScheme, .dark)
-        .onAppear {
-            installKeyHoldMonitor()
-        }
-        .onDisappear {
-            removeKeyHoldMonitor()
-        }
         .onChange(of: controller.isKeyboardFocusedOnTV) { _, focused in
             if focused && !showKeyboardBar {
                 showKeyboardBar = true
@@ -65,84 +82,6 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $controller.isPairingInProgress) {
             pairingSheet
-        }
-    }
-
-    // MARK: - True Press-and-Hold Keyboard Monitor
-
-    private func installKeyHoldMonitor() {
-        guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
-            guard !isTextFieldFocused,
-                  !controller.isPairingInProgress,
-                  !showDevicePicker,
-                  selectedTab == .remote,
-                  event.modifierFlags.intersection([.command, .option, .control]).isEmpty else {
-                return event
-            }
-
-            // Map keyCode -> CompanionHidCommand for true press-and-hold
-            let mappedCommand: CompanionHidCommand? = {
-                switch event.keyCode {
-                case 126: return .up
-                case 125: return .down
-                case 123: return .left
-                case 124: return .right
-                case 36, 76: return .select   // Return / Enter
-                case 53: return .menu         // Escape (hold on tvOS = Home!)
-                case 49: return .playPause    // Space
-                default: return nil
-                }
-            }()
-
-            if let cmd = mappedCommand {
-                if event.type == .keyDown {
-                    if !event.isARepeat {
-                        heldHidCommand = cmd
-                        controller.sendButtonDown(cmd)
-                        flashFeedback("\(cmd)")
-                    }
-                    return nil
-                } else if event.type == .keyUp {
-                    if heldHidCommand == cmd { heldHidCommand = nil }
-                    controller.sendButtonUp(cmd)
-                    return nil
-                }
-            }
-
-            if event.type == .keyDown && !event.isARepeat {
-                let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-                if chars == "+" || chars == "=" {
-                    controller.sendCommand("volume_up")
-                    return nil
-                } else if chars == "-" {
-                    controller.sendCommand("volume_down")
-                    return nil
-                } else if chars == "m" {
-                    controller.toggleMute()
-                    return nil
-                } else if chars == "k" {
-                    showKeyboardBar.toggle()
-                    if showKeyboardBar {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            isTextFieldFocused = true
-                        }
-                    }
-                    return nil
-                }
-            }
-            return event
-        }
-    }
-
-    private func removeKeyHoldMonitor() {
-        if let monitor = keyMonitor {
-            NSEvent.removeMonitor(monitor)
-            keyMonitor = nil
-        }
-        if let held = heldHidCommand {
-            controller.sendButtonUp(held)
-            heldHidCommand = nil
         }
     }
 
@@ -428,19 +367,34 @@ struct RemoteView: View {
 
     private var primaryButtonsRow: some View {
         HStack(spacing: 10) {
-            remoteCircleButton(symbol: "chevron.backward", label: "Back (Esc)") {
+            remoteCircleButton(
+                symbol: "chevron.backward",
+                label: "Back (Esc / ⌫)",
+                highlighted: lastFeedback == "menu"
+            ) {
                 controller.sendCommand("menu")
+                flashFeedback("menu")
             }
-            remoteCircleButton(symbol: "tv", label: "Home (Hold = Control Center)") {
+            remoteCircleButton(
+                symbol: "tv",
+                label: "Home (Hold = Control Center)",
+                highlighted: lastFeedback == "home"
+            ) {
                 controller.sendCommand("home")
+                flashFeedback("home")
             }
             .simultaneousGesture(
                 LongPressGesture(minimumDuration: 0.6).onEnded { _ in
                     controller.sendCommand("home_hold")
                 }
             )
-            remoteCircleButton(symbol: "playpause.fill", label: "Play/Pause (Space)") {
+            remoteCircleButton(
+                symbol: "playpause.fill",
+                label: "Play/Pause (Space)",
+                highlighted: lastFeedback == "playPause"
+            ) {
                 controller.sendCommand("play_pause")
+                flashFeedback("playPause")
             }
         }
     }
@@ -503,13 +457,18 @@ struct RemoteView: View {
         }
     }
 
-    private func remoteCircleButton(symbol: String, label: String, action: @escaping () -> Void) -> some View {
+    private func remoteCircleButton(
+        symbol: String,
+        label: String,
+        highlighted: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .medium))
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .background(Color.white.opacity(0.09))
+                .background(highlighted ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
                 .clipShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
@@ -853,6 +812,77 @@ struct RemoteView: View {
         guard code.count >= 4 else { return }
         pinInput = ""
         Task { await controller.finishPairing(pin: code) }
+    }
+}
+
+// MARK: - Window Anchor for Scoped Keyboard Routing
+
+private struct RemoteWindowAnchor: NSViewRepresentable {
+    let controller: RemoteController
+    let isRemoteTab: Bool
+    let isTextFieldFocused: Bool
+    let isDevicePickerOpen: Bool
+    let onFeedback: (String) -> Void
+    let onToggleKeyboardBar: () -> Void
+    let onUnfocusTextField: () -> Void
+
+    func makeNSView(context: Context) -> WindowObserverNSView {
+        let view = WindowObserverNSView()
+        view.onWindowChange = { [self] window in
+            sync(window: window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: WindowObserverNSView, context: Context) {
+        nsView.onWindowChange = { [self] window in
+            sync(window: window)
+        }
+        if let window = nsView.window {
+            sync(window: window)
+        }
+    }
+
+    static func dismantleNSView(_ nsView: WindowObserverNSView, coordinator: ()) {
+        if let window = nsView.lastWindow {
+            Task { @MainActor in
+                RemoteKeyboardRouter.shared.unregister(window: window)
+            }
+        }
+    }
+
+    private func sync(window: NSWindow) {
+        let state = RemoteKeyboardRouter.WindowState(
+            window: window,
+            controller: controller,
+            isRemoteTab: isRemoteTab,
+            isTextFieldFocused: isTextFieldFocused,
+            isDevicePickerOpen: isDevicePickerOpen,
+            onFeedback: onFeedback,
+            onToggleKeyboardBar: onToggleKeyboardBar,
+            onUnfocusTextField: onUnfocusTextField
+        )
+        Task { @MainActor in
+            RemoteKeyboardRouter.shared.register(window: window, state: state)
+        }
+    }
+}
+
+private final class WindowObserverNSView: NSView {
+    weak var lastWindow: NSWindow?
+    var onWindowChange: ((NSWindow) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let prev = lastWindow, prev !== window {
+            Task { @MainActor in
+                RemoteKeyboardRouter.shared.unregister(window: prev)
+            }
+        }
+        lastWindow = window
+        if let window {
+            onWindowChange?(window)
+        }
     }
 }
 
