@@ -75,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         Task { @MainActor in
             RemoteKeyboardRouter.shared.install()
+            HardwareMediaKeyInterceptor.shared.startIfEnabled()
         }
         HotkeyManager.shared.setup { [weak self] in
             self?.onToggleFloating?()
@@ -83,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Task { @MainActor in
+            HardwareMediaKeyInterceptor.shared.stop()
             controller?.shutdown()
         }
     }

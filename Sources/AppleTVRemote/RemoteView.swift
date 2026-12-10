@@ -148,6 +148,15 @@ struct RemoteView: View {
                         get: { controller.globalHotkeyEnabled },
                         set: { controller.setGlobalHotkeyEnabled($0) }
                     ))
+                    Toggle("Hardware Media Keys", isOn: Binding(
+                        get: { controller.hardwareMediaKeysEnabled },
+                        set: { controller.setHardwareMediaKeysEnabled($0) }
+                    ))
+                    if controller.hardwareMediaKeysEnabled && !HardwareMediaKeyInterceptor.shared.isAccessibilityGranted {
+                        Button("Grant Accessibility Permission...") {
+                            controller.requestAccessibilityForMediaKeys()
+                        }
+                    }
                     if let dev = controller.connectedDevice {
                         Divider()
                         Button("Unpair \(dev.name)", role: .destructive) {

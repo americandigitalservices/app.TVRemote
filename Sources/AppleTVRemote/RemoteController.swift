@@ -42,6 +42,7 @@ final class RemoteController: ObservableObject {
     // Settings state
     @Published var launchAtLogin: Bool = false
     @Published var globalHotkeyEnabled: Bool = HotkeyManager.shared.isEnabled
+    @Published var hardwareMediaKeysEnabled: Bool = HardwareMediaKeyInterceptor.shared.isEnabled
 
     let iconLoader = AppIconLoader()
 
@@ -93,6 +94,7 @@ final class RemoteController: ObservableObject {
         nowPlayingTicker?.cancel()
         nowPlayingTicker = nil
         HotkeyManager.shared.unregister()
+        HardwareMediaKeyInterceptor.shared.stop()
         let comp = companionClient
         let ap = airplayClient
         companionClient = nil
@@ -122,6 +124,25 @@ final class RemoteController: ObservableObject {
     func setGlobalHotkeyEnabled(_ enabled: Bool) {
         HotkeyManager.shared.isEnabled = enabled
         globalHotkeyEnabled = enabled
+    }
+
+    func setHardwareMediaKeysEnabled(_ enabled: Bool) {
+        HardwareMediaKeyInterceptor.shared.isEnabled = enabled
+        hardwareMediaKeysEnabled = enabled
+        if enabled {
+            requestAccessibilityForMediaKeys()
+        } else {
+            statusMessage = "Hardware media keys disabled"
+        }
+    }
+
+    func requestAccessibilityForMediaKeys() {
+        let started = HardwareMediaKeyInterceptor.shared.start(promptForAccessibility: true)
+        if started {
+            statusMessage = "Hardware media keys active while remote is focused"
+        } else {
+            statusMessage = "Allow Apple TV Remote in System Settings → Accessibility"
+        }
     }
 
     // MARK: - Persistence
