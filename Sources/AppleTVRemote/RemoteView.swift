@@ -152,7 +152,7 @@ struct RemoteView: View {
                         get: { controller.hardwareMediaKeysEnabled },
                         set: { controller.setHardwareMediaKeysEnabled($0) }
                     ))
-                    if controller.hardwareMediaKeysEnabled && !HardwareMediaKeyInterceptor.shared.isAccessibilityGranted {
+                    if controller.hardwareMediaKeysEnabled && !controller.isAccessibilityGranted {
                         Button("Grant Accessibility Permission...") {
                             controller.requestAccessibilityForMediaKeys()
                         }
@@ -169,11 +169,19 @@ struct RemoteView: View {
                         NSApplication.shared.terminate(nil)
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 28, height: 28)
-                        .background(Color.white.opacity(0.08))
-                        .clipShape(Circle())
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 28, height: 28)
+                            .background(Color.white.opacity(0.08))
+                            .clipShape(Circle())
+                        if controller.hardwareMediaKeysEnabled && !controller.isAccessibilityGranted {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 7, height: 7)
+                                .offset(x: -1, y: 1)
+                        }
+                    }
                 }
                 .menuStyle(.borderlessButton)
                 .frame(width: 28, height: 28)

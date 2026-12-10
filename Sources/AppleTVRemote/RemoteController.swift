@@ -43,6 +43,7 @@ final class RemoteController: ObservableObject {
     @Published var launchAtLogin: Bool = false
     @Published var globalHotkeyEnabled: Bool = HotkeyManager.shared.isEnabled
     @Published var hardwareMediaKeysEnabled: Bool = HardwareMediaKeyInterceptor.shared.isEnabled
+    @Published var isAccessibilityGranted: Bool = HardwareMediaKeyInterceptor.shared.isAccessibilityGranted
 
     let iconLoader = AppIconLoader()
 
@@ -136,12 +137,23 @@ final class RemoteController: ObservableObject {
         }
     }
 
+    func refreshAccessibilityStatus(granted: Bool? = nil) {
+        let current = granted ?? HardwareMediaKeyInterceptor.shared.isAccessibilityGranted
+        if isAccessibilityGranted != current {
+            isAccessibilityGranted = current
+        }
+    }
+
     func requestAccessibilityForMediaKeys() {
         let started = HardwareMediaKeyInterceptor.shared.start(promptForAccessibility: true)
+        isAccessibilityGranted = HardwareMediaKeyInterceptor.shared.isAccessibilityGranted
         if started {
             statusMessage = "Hardware media keys active while remote is focused"
         } else {
-            statusMessage = "Allow Apple TV Remote in System Settings → Accessibility"
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
+            statusMessage = "Enable Apple TV Remote in System Settings → Accessibility"
         }
     }
 

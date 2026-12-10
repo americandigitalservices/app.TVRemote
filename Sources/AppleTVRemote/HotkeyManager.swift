@@ -131,9 +131,10 @@ final class RemoteKeyboardRouter {
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
             queue: .main
-        ) { _ in
+        ) { [weak self] _ in
             Task { @MainActor in
                 HardwareMediaKeyInterceptor.shared.startIfEnabled()
+                self?.refreshAccessibilityOnControllers()
             }
         }
 
@@ -166,6 +167,13 @@ final class RemoteKeyboardRouter {
             heldController?.sendButtonUp(cmd)
             heldCommand = nil
             heldController = nil
+        }
+    }
+
+    private func refreshAccessibilityOnControllers() {
+        let granted = HardwareMediaKeyInterceptor.shared.isAccessibilityGranted
+        for state in statesByWindowId.values {
+            state.controller?.refreshAccessibilityStatus(granted: granted)
         }
     }
 
