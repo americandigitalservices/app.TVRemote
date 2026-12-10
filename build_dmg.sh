@@ -28,8 +28,8 @@ find_identity() {
     printf '%s' "$match"
 }
 
-echo "1) Building signed ${APP_NAME}.app (RELEASE=${RELEASE})..."
-TEAM_ID="$TEAM_ID" RELEASE="$RELEASE" ./build_app.sh
+echo "1) Building signed ${APP_NAME}.app (VERSION=${VERSION}, RELEASE=${RELEASE})..."
+TEAM_ID="$TEAM_ID" VERSION="$VERSION" RELEASE="$RELEASE" ./build_app.sh
 
 echo "2) Preparing DMG staging folder..."
 rm -rf "$STAGING_DIR" "$DMG_RW" "$DMG_FINAL"

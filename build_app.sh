@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 TEAM_ID="${TEAM_ID:-9ZXF22A8H2}"
+VERSION="${VERSION:-1.0.0}"
 RELEASE="${RELEASE:-0}"
 
 if [ "${1:-}" = "--release" ]; then
@@ -22,6 +23,7 @@ if [ "$RELEASE" = "1" ]; then
         -derivedDataPath DerivedData \
         -archivePath "$ARCHIVE_PATH" \
         DEVELOPMENT_TEAM="$TEAM_ID" \
+        MARKETING_VERSION="$VERSION" \
         ENABLE_HARDENED_RUNTIME=YES \
         -allowProvisioningUpdates \
         archive
@@ -47,6 +49,7 @@ else
         -configuration Release \
         -derivedDataPath DerivedData \
         DEVELOPMENT_TEAM="$TEAM_ID" \
+        MARKETING_VERSION="$VERSION" \
         -allowProvisioningUpdates \
         build
 
