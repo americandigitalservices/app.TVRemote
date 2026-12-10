@@ -102,24 +102,11 @@ final class RemoteController: ObservableObject {
     private var scrollSmoothedDX: Double = 0
     private var scrollSmoothedDY: Double = 0
 
-    private var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
-    private var knownHosts: [String] = []
-    private var appOrderByDeviceId: [String: [String]] = [:]
-
-    private let configDir: URL
-    private let credsFile: URL
-    private let hostsFile: URL
-    private let appOrderFile: URL
+    private let store = CredentialStore()
     private let lastDeviceKey = "lastConnectedDeviceId"
 
     init() {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        self.configDir = home.appendingPathComponent(".config/apple-tv-remote", isDirectory: true)
-        self.credsFile = configDir.appendingPathComponent("native_credentials.json")
-        self.hostsFile = configDir.appendingPathComponent("known_hosts.json")
-        self.appOrderFile = configDir.appendingPathComponent("app_order.json")
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
-        loadPersistence()
         installWakeObserver()
         Task {
             await scanDevices()
@@ -173,8 +160,7 @@ final class RemoteController: ObservableObject {
         let moved = apps.remove(at: idx)
         apps.insert(moved, at: 0)
         if let deviceId = connectedDevice?.id {
-            appOrderByDeviceId[deviceId] = apps.map(\.id)
-            saveAppOrder()
+            store.setAppOrder(apps.map(\.id), for: deviceId)
         }
     }
 
@@ -234,50 +220,6 @@ final class RemoteController: ObservableObject {
         await connect(device: device)
     }
 
-    // MARK: - Persistence
-
-    private func loadPersistence() {
-        if let data = try? Data(contentsOf: credsFile),
-           let decoded = try? JSONDecoder().decode([String: StoredDeviceCredentials].self, from: data) {
-            credentialsByDeviceId = decoded
-            // Ensure existing credential files are restricted to owner read/write (0600)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: credsFile.path)
-        }
-        if let data = try? Data(contentsOf: hostsFile),
-           let decoded = try? JSONDecoder().decode([String].self, from: data) {
-            knownHosts = decoded
-        }
-        if let data = try? Data(contentsOf: appOrderFile),
-           let decoded = try? JSONDecoder().decode([String: [String]].self, from: data) {
-            appOrderByDeviceId = decoded
-        }
-    }
-
-    private func saveCredentials() {
-        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(credentialsByDeviceId) {
-            try? data.write(to: credsFile, options: [.atomic])
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: credsFile.path)
-        }
-    }
-
-    private func saveAppOrder() {
-        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(appOrderByDeviceId) {
-            try? data.write(to: appOrderFile)
-        }
-    }
-
-    private func rememberHost(_ host: String) {
-        if !knownHosts.contains(host) {
-            knownHosts.append(host)
-            try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(knownHosts) {
-                try? data.write(to: hostsFile)
-            }
-        }
-    }
-
     // MARK: - Discovery
 
     func scanDevices(manualHost: String? = nil) async {
@@ -288,14 +230,14 @@ final class RemoteController: ObservableObject {
         let trimmed = manualHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let explicit = trimmed.isEmpty ? [] : [trimmed]
 
-        let found = await DeviceDiscovery.scan(knownHosts: knownHosts, explicitHosts: explicit)
+        let found = await DeviceDiscovery.scan(knownHosts: store.knownHosts, explicitHosts: explicit)
         for ep in found {
-            rememberHost(ep.host)
+            store.rememberHost(ep.host)
         }
 
         var map: [String: AppleTVDevice] = explicit.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
         for ep in found {
-            let stored = credentialsByDeviceId[ep.deviceId]
+            let stored = store.credentials(for: ep.deviceId)
             let dev = AppleTVDevice(
                 id: ep.deviceId,
                 name: ep.name,
@@ -365,10 +307,9 @@ final class RemoteController: ObservableObject {
                 guard let client = pairingCompanionClient else { return }
                 let creds = try await client.finishPairing(pin: pin)
                 pairingCompanionClient = nil
-                var stored = credentialsByDeviceId[device.id] ?? StoredDeviceCredentials()
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
                 stored.companion = creds
-                credentialsByDeviceId[device.id] = stored
-                saveCredentials()
+                store.setCredentials(stored, for: device.id)
                 refreshDeviceFlags()
 
                 isPairingInProgress = false
@@ -381,10 +322,9 @@ final class RemoteController: ObservableObject {
                 guard let client = pairingAirPlayClient else { return }
                 let creds = try await client.finishPairing(pin: pin)
                 pairingAirPlayClient = nil
-                var stored = credentialsByDeviceId[device.id] ?? StoredDeviceCredentials()
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
                 stored.airplay = creds
-                credentialsByDeviceId[device.id] = stored
-                saveCredentials()
+                store.setCredentials(stored, for: device.id)
                 refreshDeviceFlags()
 
                 isPairingInProgress = false
@@ -414,8 +354,7 @@ final class RemoteController: ObservableObject {
         if connectedDevice?.id == device.id {
             await disconnect()
         }
-        credentialsByDeviceId.removeValue(forKey: device.id)
-        saveCredentials()
+        store.removeCredentials(for: device.id)
         refreshDeviceFlags()
         statusMessage = "Unpaired \(device.name)"
     }
@@ -423,7 +362,7 @@ final class RemoteController: ObservableObject {
     private func refreshDeviceFlags() {
         devices = devices.map { dev in
             var copy = dev
-            let stored = credentialsByDeviceId[dev.id]
+            let stored = store.credentials(for: dev.id)
             copy.companionPaired = stored?.companion != nil
             copy.airplayPaired = stored?.airplay != nil
             copy.connected = connectedDevice?.id == dev.id
@@ -435,7 +374,7 @@ final class RemoteController: ObservableObject {
 
     func connect(device: AppleTVDevice) async {
         errorMessage = nil
-        guard let stored = credentialsByDeviceId[device.id],
+        guard let stored = store.credentials(for: device.id),
               let compCreds = stored.companion else {
             await startPairing(device: device, target: .companion)
             return
@@ -474,7 +413,7 @@ final class RemoteController: ObservableObject {
 
     func reconnectAirPlay() async {
         guard let device = connectedDevice,
-              let stored = credentialsByDeviceId[device.id],
+              let stored = store.credentials(for: device.id),
               let compCreds = stored.companion else { return }
         await connectAirPlay(device: device, stored: stored, fallbackCompCreds: compCreds)
     }
@@ -509,8 +448,7 @@ final class RemoteController: ObservableObject {
             if stored.airplay == nil {
                 var updated = stored
                 updated.airplay = fallbackCompCreds
-                credentialsByDeviceId[device.id] = updated
-                saveCredentials()
+                store.setCredentials(updated, for: device.id)
                 refreshDeviceFlags()
             }
             startNowPlayingTicker()
@@ -525,7 +463,7 @@ final class RemoteController: ObservableObject {
     private func handleAirPlayDropped() async {
         guard let device = connectedDevice,
               !isReconnectingAirPlay,
-              let stored = credentialsByDeviceId[device.id],
+              let stored = store.credentials(for: device.id),
               let compCreds = stored.companion else { return }
 
         isReconnectingAirPlay = true
@@ -551,7 +489,7 @@ final class RemoteController: ObservableObject {
     private func handleCompanionDropped() async {
         guard let device = connectedDevice,
               !isReconnectingCompanion,
-              let compCreds = credentialsByDeviceId[device.id]?.companion else { return }
+              let compCreds = store.credentials(for: device.id)?.companion else { return }
 
         isReconnectingCompanion = true
         defer { isReconnectingCompanion = false }
@@ -612,7 +550,7 @@ final class RemoteController: ObservableObject {
             return comp
         }
         if let device = connectedDevice,
-           let compCreds = credentialsByDeviceId[device.id]?.companion {
+           let compCreds = store.credentials(for: device.id)?.companion {
             let comp = CompanionClient(host: device.address, port: device.companionPort)
             await comp.setDisconnectHandler { [weak self] in
                 Task { @MainActor in await self?.handleCompanionDropped() }
@@ -1000,7 +938,7 @@ final class RemoteController: ObservableObject {
         guard let list = try? await comp.fetchApps() else { return }
 
         // Apply saved custom ordering if any
-        if let savedOrder = appOrderByDeviceId[deviceId], !savedOrder.isEmpty {
+        if let savedOrder = store.appOrder(for: deviceId), !savedOrder.isEmpty {
             let rank = Dictionary(uniqueKeysWithValues: savedOrder.enumerated().map { ($1, $0) })
             apps = list.sorted { a, b in
                 let ra = rank[a.id] ?? Int.max
@@ -1021,8 +959,7 @@ final class RemoteController: ObservableObject {
         let moved = apps.remove(at: fromIdx)
         apps.insert(moved, at: toIdx)
         if let deviceId = connectedDevice?.id {
-            appOrderByDeviceId[deviceId] = apps.map(\.id)
-            saveAppOrder()
+            store.setAppOrder(apps.map(\.id), for: deviceId)
         }
     }
 
