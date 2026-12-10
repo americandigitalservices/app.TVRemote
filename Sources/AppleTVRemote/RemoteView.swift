@@ -22,6 +22,8 @@ struct RemoteView: View {
     @State private var draggingAppId: String?
     @State private var lastFeedback: String? = nil
     @State private var isDraggingTouchpad = false
+    @State private var isScrollingTouchpad = false
+    @State private var isHoveringClickpad = false
     @FocusState private var isTextFieldFocused: Bool
 
     var body: some View {
@@ -363,6 +365,7 @@ struct RemoteView: View {
         let diameter: CGFloat = 220
         let centerDiameter: CGFloat = 94
         let armDepth: CGFloat = (diameter - centerDiameter) / 2
+        let isTouchActive = isDraggingTouchpad || isScrollingTouchpad
 
         return ZStack {
             // Outer circular anodized clickpad ring
@@ -379,8 +382,8 @@ struct RemoteView: View {
                         .stroke(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(isDraggingTouchpad ? 0.34 : 0.22),
-                                    Color.white.opacity(isDraggingTouchpad ? 0.16 : 0.07)
+                                    Color.white.opacity(isTouchActive ? 0.36 : (isHoveringClickpad ? 0.27 : 0.20)),
+                                    Color.white.opacity(isTouchActive ? 0.18 : 0.07)
                                 ],
                                 startPoint: .top,
                                 endPoint: .bottom
@@ -442,7 +445,27 @@ struct RemoteView: View {
                 ringDirectionButton(symbol: "chevron.down", action: "down", width: 88, height: armDepth)
             }
         }
+        .background(
+            ClickpadScrollMonitor(
+                isEnabled: selectedTab == .remote && !controller.isPairingInProgress && !showDevicePicker && !isDraggingTouchpad,
+                onScroll: { event in
+                    if event.phase == .began || event.phase == .changed {
+                        isScrollingTouchpad = true
+                    } else if event.phase == .ended || event.phase == .cancelled {
+                        isScrollingTouchpad = false
+                    }
+                    return controller.handleClickpadScroll(event)
+                },
+                onTeardown: {
+                    isScrollingTouchpad = false
+                    controller.scrollTouchEnded()
+                }
+            )
+        )
         .frame(width: diameter, height: diameter)
+        .onHover { hovering in
+            isHoveringClickpad = hovering
+        }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 2)
     }
@@ -968,6 +991,88 @@ struct RemoteView: View {
         guard code.count >= 4 else { return }
         pinInput = ""
         Task { await controller.finishPairing(pin: code) }
+    }
+}
+
+// MARK: - Circular Clickpad Trackpad Scroll Monitor
+
+private struct ClickpadScrollMonitor: NSViewRepresentable {
+    let isEnabled: Bool
+    let onScroll: (NSEvent) -> Bool
+    let onTeardown: () -> Void
+
+    func makeNSView(context: Context) -> ClickpadScrollNSView {
+        let view = ClickpadScrollNSView()
+        view.isScrollEnabled = isEnabled
+        view.onScroll = onScroll
+        view.onTeardown = onTeardown
+        return view
+    }
+
+    func updateNSView(_ nsView: ClickpadScrollNSView, context: Context) {
+        nsView.isScrollEnabled = isEnabled
+        nsView.onScroll = onScroll
+        nsView.onTeardown = onTeardown
+    }
+
+    static func dismantleNSView(_ nsView: ClickpadScrollNSView, coordinator: ()) {
+        nsView.tearDown()
+    }
+}
+
+private final class ClickpadScrollNSView: NSView {
+    var isScrollEnabled = true
+    var onScroll: ((NSEvent) -> Bool)?
+    var onTeardown: (() -> Void)?
+    private var monitor: Any?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            installMonitorIfNeeded()
+        } else {
+            tearDown()
+        }
+    }
+
+    private func installMonitorIfNeeded() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            let consumed = MainActor.assumeIsolated {
+                guard let self,
+                      self.isScrollEnabled,
+                      let win = self.window,
+                      win.isVisible,
+                      event.window === win else {
+                    return false
+                }
+                let pt = self.convert(event.locationInWindow, from: nil)
+                let radius = min(self.bounds.width, self.bounds.height) / 2
+                let dx = pt.x - self.bounds.midX
+                let dy = pt.y - self.bounds.midY
+                guard radius > 0, (dx * dx + dy * dy) <= (radius * radius) else {
+                    return false
+                }
+                return self.onScroll?(event) ?? false
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    func tearDown() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+        Task { @MainActor [onTeardown] in
+            onTeardown?()
+        }
+    }
+
+    deinit {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+        }
     }
 }
 
