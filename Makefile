@@ -8,7 +8,7 @@ TEAM_ID ?= 9ZXF22A8H2
 NOTARY_PROFILE ?= notary-profile
 
 .DEFAULT_GOAL := help
-.PHONY: help build test unit-test dmg release clean
+.PHONY: help build test unit-test dmg release publish release-publish clean
 
 ## Show available make commands
 help:
@@ -18,18 +18,19 @@ help:
 		/^## / { desc = substr($$0, 4); next } \
 		/^[a-zA-Z0-9_-]+:/ { \
 			target = substr($$1, 1, length($$1) - 1); \
-			if (desc != "") { printf "  make %-12s %s\n", target, desc; desc = "" } \
+			if (desc != "") { printf "  make %-16s %s\n", target, desc; desc = "" } \
 		}' $(MAKEFILE_LIST)
 	@echo ""
 	@echo "Examples:"
 	@echo "  make build"
 	@echo "  make test"
 	@echo "  make dmg VERSION=1.0.1"
-	@echo "  make release VERSION=1.0.1 NOTARY_PROFILE=$(NOTARY_PROFILE)"
+	@echo "  make release VERSION=1.0.1"
+	@echo "  make release publish VERSION=1.0.1"
 
 ## Build signed local DansTVRemote.app
 build:
-	TEAM_ID="$(TEAM_ID)" ./build_app.sh
+	TEAM_ID="$(TEAM_ID)" VERSION="$(VERSION)" ./build_app.sh
 
 ## Build and launch DansTVRemote.app, replacing any running instance
 test: build
@@ -60,6 +61,13 @@ dmg:
 ## Build Developer ID signed, Apple-notarized, and stapled live-deploy DMG
 release:
 	TEAM_ID="$(TEAM_ID)" RELEASE=1 NOTARIZE=1 NOTARY_PROFILE="$(NOTARY_PROFILE)" ./build_dmg.sh "$(VERSION)"
+
+## Upload stapled release DMG + SHA-256 to a GitHub Release (use: make release publish VERSION=1.0.1)
+publish:
+	TEAM_ID="$(TEAM_ID)" NOTARY_PROFILE="$(NOTARY_PROFILE)" ./publish_release.sh "$(VERSION)"
+
+## Alias for 'make release publish'
+release-publish: release publish
 
 ## Remove gitignored build artifacts and reset staged changes
 clean:
