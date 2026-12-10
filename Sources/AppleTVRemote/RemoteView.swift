@@ -608,13 +608,11 @@ struct RemoteView: View {
     // MARK: - Skip 10s + Live Keyboard Utility Row
 
     private var remoteUtilityRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             smallPillButton(symbol: "gobackward.10", help: "Skip Back 10s", highlighted: lastFeedback == "skip_backward") {
                 controller.sendCommand("skip_backward")
                 flashFeedback("skip_backward")
             }
-
-            Spacer()
 
             Button {
                 showKeyboardBar.toggle()
@@ -627,23 +625,26 @@ struct RemoteView: View {
                     controller.resetLiveText()
                 }
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Image(systemName: "keyboard")
+                        .font(.system(size: 13, weight: .medium))
                     Text("Keyboard")
+                        .font(.system(size: 12, weight: .medium))
                     if controller.isKeyboardFocusedOnTV {
                         Circle().fill(Color.green).frame(width: 6, height: 6)
                     }
                 }
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .background(showKeyboardBar ? Color.blue.opacity(0.45) : Color.white.opacity(0.08))
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+                .background(showKeyboardBar ? Color.blue.opacity(0.45) : Color.white.opacity(0.09))
                 .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                )
             }
             .buttonStyle(.plain)
             .help("Live Keyboard (K)")
-
-            Spacer()
 
             smallPillButton(symbol: "goforward.10", help: "Skip Forward 10s", highlighted: lastFeedback == "skip_forward") {
                 controller.sendCommand("skip_forward")
@@ -660,10 +661,14 @@ struct RemoteView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13))
-                .frame(width: 38, height: 30)
-                .background(highlighted ? Color.white.opacity(0.24) : Color.white.opacity(0.08))
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 66, height: 38)
+                .background(highlighted ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
                 .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                )
         }
         .buttonStyle(.plain)
         .help(help)
