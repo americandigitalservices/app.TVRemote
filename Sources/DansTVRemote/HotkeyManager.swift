@@ -269,6 +269,14 @@ final class RemoteKeyboardRouter {
                 controller.toggleMute()
                 state.onFeedback("mute")
                 return true
+            } else if chars == "[" {
+                controller.sendCommand("skip_backward")
+                state.onFeedback("skip_backward")
+                return true
+            } else if chars == "]" {
+                controller.sendCommand("skip_forward")
+                state.onFeedback("skip_forward")
+                return true
             } else if chars == "k" {
                 state.onToggleKeyboardBar()
                 return true
@@ -304,6 +312,7 @@ final class RemoteKeyboardRouter {
         case 124: return .right
         case 36, 76: return .select   // Return / Enter
         case 53, 51: return .menu     // Escape or Delete/Backspace (hold on tvOS = Home!)
+        case 4: return .home          // H (hold on tvOS = Control Center!)
         case 49: return .playPause    // Space
         default: return nil
         }

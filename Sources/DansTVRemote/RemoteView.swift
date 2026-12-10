@@ -15,12 +15,16 @@ struct RemoteView: View {
     @State private var selectedTab: RemoteTab = .remote
     @State private var showDevicePicker = false
     @State private var showKeyboardBar = false
+    @State private var showShortcutsSheet = false
     @State private var textInput = ""
     @State private var manualIP = ""
     @State private var pinInput = ""
     @State private var appSearch = ""
     @State private var draggingAppId: String?
     @State private var lastFeedback: String? = nil
+    @State private var feedbackTask: Task<Void, Never>?
+    @State private var scrubbingPosition: Double? = nil
+    @State private var hoveredControl: String? = nil
     @State private var isDraggingTouchpad = false
     @State private var isScrollingTouchpad = false
     @State private var isHoveringClickpad = false
@@ -83,6 +87,9 @@ struct RemoteView: View {
         .sheet(isPresented: $controller.isPairingInProgress) {
             pairingSheet
         }
+        .sheet(isPresented: $showShortcutsSheet) {
+            KeyboardShortcutsSheet()
+        }
     }
 
     // MARK: - Header
@@ -93,9 +100,16 @@ struct RemoteView: View {
                 showDevicePicker.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(controller.connectedDevice != nil ? Color.green : Color.orange)
-                        .frame(width: 8, height: 8)
+                    if controller.isConnecting {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.75)
+                            .frame(width: 8, height: 8)
+                    } else {
+                        Circle()
+                            .fill(controller.connectedDevice != nil ? Color.green : Color.orange)
+                            .frame(width: 8, height: 8)
+                    }
                     Text(controller.connectedDevice?.name ?? "Select Apple TV")
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
@@ -156,6 +170,22 @@ struct RemoteView: View {
                         Button("Grant Accessibility Permission...") {
                             controller.requestAccessibilityForMediaKeys()
                         }
+                    }
+                    Menu("Clickpad Scroll Speed") {
+                        ForEach(ScrollSpeed.allCases) { speed in
+                            Button {
+                                controller.setScrollSpeed(speed)
+                            } label: {
+                                if controller.scrollSpeed == speed {
+                                    Label(speed.rawValue, systemImage: "checkmark")
+                                } else {
+                                    Text(speed.rawValue)
+                                }
+                            }
+                        }
+                    }
+                    Button("Keyboard Shortcuts...") {
+                        showShortcutsSheet = true
                     }
                     if let dev = controller.connectedDevice {
                         Divider()
@@ -265,7 +295,14 @@ struct RemoteView: View {
                 }()
 
                 HStack(spacing: 10) {
-                    NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
+                    Button {
+                        controller.sendCommand("play_pause")
+                        flashFeedback("playPause")
+                    } label: {
+                        NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Click to Play/Pause")
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayTitle)
@@ -291,18 +328,26 @@ struct RemoteView: View {
                 }
 
                 if let total = np.totalTime, total > 0 {
-                    let pos = np.position ?? 0
+                    let displayedPos = scrubbingPosition ?? Double(min(np.position ?? 0, total))
                     VStack(spacing: 2) {
                         Slider(
                             value: Binding(
-                                get: { Double(min(pos, total)) },
-                                set: { controller.seek(to: Int($0)) }
+                                get: { displayedPos },
+                                set: { scrubbingPosition = $0 }
                             ),
-                            in: 0...Double(total)
+                            in: 0...Double(total),
+                            onEditingChanged: { editing in
+                                if !editing {
+                                    if let target = scrubbingPosition {
+                                        controller.seek(to: Int(target.rounded()))
+                                    }
+                                    scrubbingPosition = nil
+                                }
+                            }
                         )
                         .controlSize(.mini)
                         HStack {
-                            Text(formatTime(pos))
+                            Text(formatTime(Int(displayedPos.rounded())))
                             Spacer()
                             Text(formatTime(total))
                         }
@@ -488,16 +533,21 @@ struct RemoteView: View {
     }
 
     private func ringDirectionButton(symbol: String, action: String, width: CGFloat, height: CGFloat) -> some View {
-        Button {
+        let isActive = lastFeedback == action || controller.activeScrollDirection == action
+        let isHovered = hoveredControl == "dir_\(action)"
+        return Button {
             triggerDirection(action)
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .bold))
-                .foregroundColor(lastFeedback == action ? .white : .white.opacity(0.48))
+                .foregroundColor(isActive ? .white : .white.opacity(isHovered ? 0.78 : 0.48))
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredControl = hovering ? "dir_\(action)" : (hoveredControl == "dir_\(action)" ? nil : hoveredControl)
+        }
     }
 
     private func triggerDirection(_ action: String) {
@@ -506,8 +556,11 @@ struct RemoteView: View {
     }
 
     private func flashFeedback(_ action: String) {
+        feedbackTask?.cancel()
         lastFeedback = action
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+        feedbackTask = Task {
+            try? await Task.sleep(nanoseconds: 160_000_000)
+            guard !Task.isCancelled else { return }
             if lastFeedback == action { lastFeedback = nil }
         }
     }
@@ -585,10 +638,17 @@ struct RemoteView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: (rockerHeight - 1) / 2)
-                            .background(lastFeedback == "volume_up" ? Color.white.opacity(0.24) : Color.clear)
+                            .background(
+                                lastFeedback == "volume_up"
+                                    ? Color.white.opacity(0.24)
+                                    : (hoveredControl == "volume_up" ? Color.white.opacity(0.06) : Color.clear)
+                            )
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .onHover { hovering in
+                        hoveredControl = hovering ? "volume_up" : (hoveredControl == "volume_up" ? nil : hoveredControl)
+                    }
                     .help("Volume Up (+)")
 
                     Rectangle()
@@ -603,10 +663,17 @@ struct RemoteView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: (rockerHeight - 1) / 2)
-                            .background(lastFeedback == "volume_down" ? Color.white.opacity(0.24) : Color.clear)
+                            .background(
+                                lastFeedback == "volume_down"
+                                    ? Color.white.opacity(0.24)
+                                    : (hoveredControl == "volume_down" ? Color.white.opacity(0.06) : Color.clear)
+                            )
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .onHover { hovering in
+                        hoveredControl = hovering ? "volume_down" : (hoveredControl == "volume_down" ? nil : hoveredControl)
+                    }
                     .help("Volume Down (-)")
                 }
                 .frame(maxWidth: .infinity)
@@ -629,19 +696,28 @@ struct RemoteView: View {
         highlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let hoverKey = "pill_\(symbol)"
+        let isHovered = hoveredControl == hoverKey
+        return Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .medium))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .background(highlighted ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
+                .background(
+                    highlighted
+                        ? Color.white.opacity(0.24)
+                        : Color.white.opacity(isHovered ? 0.14 : 0.09)
+                )
                 .clipShape(Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                        .stroke(Color.white.opacity(isHovered ? 0.22 : 0.14), lineWidth: 0.75)
                 )
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredControl = hovering ? hoverKey : (hoveredControl == hoverKey ? nil : hoveredControl)
+        }
         .help(label)
     }
 
@@ -699,18 +775,27 @@ struct RemoteView: View {
         highlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let hoverKey = "small_\(symbol)"
+        let isHovered = hoveredControl == hoverKey
+        return Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
                 .frame(width: 66, height: 38)
-                .background(highlighted ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
+                .background(
+                    highlighted
+                        ? Color.white.opacity(0.24)
+                        : Color.white.opacity(isHovered ? 0.14 : 0.09)
+                )
                 .clipShape(Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                        .stroke(Color.white.opacity(isHovered ? 0.22 : 0.14), lineWidth: 0.75)
                 )
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredControl = hovering ? hoverKey : (hoveredControl == hoverKey ? nil : hoveredControl)
+        }
         .help(help)
     }
 
@@ -807,6 +892,11 @@ struct RemoteView: View {
                                 onTap: {
                                     controller.launchApp(app)
                                     selectedTab = .remote
+                                },
+                                onPinToTop: {
+                                    withAnimation(.easeInOut(duration: 0.15)) {
+                                        controller.moveAppToTop(id: app.id)
+                                    }
                                 }
                             )
                             .onDrag {
@@ -919,7 +1009,19 @@ struct RemoteView: View {
 
                         if device.companionPaired {
                             HStack(spacing: 10) {
-                                if !device.airplayPaired {
+                                if controller.connectedDevice?.id == device.id {
+                                    if controller.isAirPlayConnected {
+                                        Label("Now Playing Active", systemImage: "checkmark.circle.fill")
+                                            .font(.caption2)
+                                            .foregroundColor(.green.opacity(0.9))
+                                    } else {
+                                        Button("Reconnect Now Playing") {
+                                            Task { await controller.reconnectAirPlay() }
+                                        }
+                                        .buttonStyle(.link)
+                                        .font(.caption2)
+                                    }
+                                } else if !device.airplayPaired {
                                     Button("Pair AirPlay (Now Playing)") {
                                         showDevicePicker = false
                                         Task { await controller.startPairing(device: device, target: .airplay) }
@@ -1177,6 +1279,7 @@ private struct HoldActionPillButton: View {
     private let holdDuration: TimeInterval = 0.6
 
     @State private var isPressing = false
+    @State private var isHovered = false
     @State private var draggedOutside = false
     @State private var didHold = false
     @State private var holdTask: Task<Void, Never>?
@@ -1186,13 +1289,18 @@ private struct HoldActionPillButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .medium))
                 .frame(width: geo.size.width, height: geo.size.height)
-                .background((highlighted || isPressing) ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
+                .background(
+                    (highlighted || isPressing)
+                        ? Color.white.opacity(0.24)
+                        : Color.white.opacity(isHovered ? 0.14 : 0.09)
+                )
                 .clipShape(Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                        .stroke(Color.white.opacity(isHovered ? 0.22 : 0.14), lineWidth: 0.75)
                 )
                 .contentShape(Capsule())
+                .onHover { isHovered = $0 }
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
@@ -1254,16 +1362,18 @@ private struct PowerButton: View {
     private let holdDuration: TimeInterval = 0.65
 
     @State private var isPressing = false
+    @State private var isHovered = false
     @State private var draggedOutside = false
     @State private var didTriggerSleep = false
     @State private var holdProgress: CGFloat = 0
     @State private var feedbackColor: Color? = nil
     @State private var holdTask: Task<Void, Never>?
+    @State private var flashTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
             Circle()
-                .fill(feedbackColor?.opacity(0.28) ?? Color.white.opacity(isPressing ? 0.16 : 0.08))
+                .fill(feedbackColor?.opacity(0.28) ?? Color.white.opacity(isPressing ? 0.18 : (isHovered ? 0.14 : 0.08)))
                 .frame(width: 28, height: 28)
 
             Circle()
@@ -1330,9 +1440,12 @@ private struct PowerButton: View {
                     }
                 }
         )
+        .onHover { isHovered = $0 }
         .onDisappear {
             holdTask?.cancel()
             holdTask = nil
+            flashTask?.cancel()
+            flashTask = nil
         }
         .accessibilityElement()
         .accessibilityLabel("Power")
@@ -1347,8 +1460,11 @@ private struct PowerButton: View {
     }
 
     private func flash(_ color: Color) {
+        flashTask?.cancel()
         feedbackColor = color
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        flashTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
             if feedbackColor == color {
                 feedbackColor = nil
             }
@@ -1436,6 +1552,9 @@ private struct AppTileView: View {
     let app: TVApp
     @ObservedObject var iconLoader: AppIconLoader
     let onTap: () -> Void
+    var onPinToTop: (() -> Void)? = nil
+
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: onTap) {
@@ -1481,18 +1600,82 @@ private struct AppTileView: View {
                             )
                     }
                 }
-                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                .scaleEffect(isHovered ? 1.06 : 1.0)
+                .animation(.easeOut(duration: 0.12), value: isHovered)
+                .shadow(color: .black.opacity(0.35), radius: isHovered ? 4 : 2, y: 1)
 
                 Text(app.name)
                     .font(.system(size: 9))
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(.white.opacity(isHovered ? 1.0 : 0.85))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             .frame(width: 56)
         }
         .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .contextMenu {
+            Button("Launch \(app.name)") { onTap() }
+            if let onPinToTop {
+                Button("Move to Top") { onPinToTop() }
+            }
+        }
         .help("Launch \(app.name) (drag to reorder)")
+    }
+}
+
+private struct KeyboardShortcutsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private let rows: [(key: String, action: String)] = [
+        ("↑ ↓ ← →", "Navigate (hold to scroll)"),
+        ("Return", "Select"),
+        ("Esc / ⌫", "Back (hold for Home)"),
+        ("H", "TV / Home (hold = Control Center)"),
+        ("Space", "Play / Pause"),
+        ("[  /  ]", "Skip Back / Forward 10s"),
+        ("+  /  −", "Volume Up / Down"),
+        ("M", "Mute (HDMI-CEC)"),
+        ("K", "Toggle Live Keyboard"),
+        ("⌥⌘T", "Toggle Floating Remote (Global)"),
+        ("2-Finger Scroll", "Touchpad swipe over clickpad"),
+        ("Mac Media Keys", "Volume, Mute, Play, Skip (focused)"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Keyboard & Trackpad Shortcuts", systemImage: "keyboard")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button("Done") { dismiss() }
+                    .controlSize(.small)
+            }
+
+            Divider()
+
+            VStack(spacing: 6) {
+                ForEach(rows, id: \.key) { row in
+                    HStack {
+                        Text(row.action)
+                            .font(.system(size: 11))
+                            .foregroundColor(.white.opacity(0.85))
+                        Spacer()
+                        Text(row.key)
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 310)
+        .background(Color(red: 0.11, green: 0.11, blue: 0.13))
+        .foregroundColor(.white)
+        .environment(\.colorScheme, .dark)
     }
 }
 

@@ -2,6 +2,30 @@ import Foundation
 import AppKit
 import ServiceManagement
 
+enum ScrollSpeed: String, CaseIterable, Identifiable {
+    case slow = "Slow"
+    case normal = "Normal"
+    case fast = "Fast"
+
+    var id: String { rawValue }
+
+    var scale: Double {
+        switch self {
+        case .slow: return 0.95
+        case .normal: return 1.45
+        case .fast: return 2.2
+        }
+    }
+
+    var maxStep: Double {
+        switch self {
+        case .slow: return 26.0
+        case .normal: return 36.0
+        case .fast: return 52.0
+        }
+    }
+}
+
 enum PairingTarget: Equatable {
     case companion
     case airplay
@@ -45,6 +69,10 @@ final class RemoteController: ObservableObject {
     @Published var globalHotkeyEnabled: Bool = HotkeyManager.shared.isEnabled
     @Published var hardwareMediaKeysEnabled: Bool = HardwareMediaKeyInterceptor.shared.isEnabled
     @Published var isAccessibilityGranted: Bool = HardwareMediaKeyInterceptor.shared.isAccessibilityGranted
+    @Published var scrollSpeed: ScrollSpeed = ScrollSpeed(
+        rawValue: UserDefaults.standard.string(forKey: "clickpadScrollSpeed") ?? ""
+    ) ?? .normal
+    @Published var activeScrollDirection: String? = nil
 
     let iconLoader = AppIconLoader()
 
@@ -131,6 +159,22 @@ final class RemoteController: ObservableObject {
         } catch {
             errorMessage = "Login item error: \(error.localizedDescription)"
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
+    }
+
+    func setScrollSpeed(_ speed: ScrollSpeed) {
+        scrollSpeed = speed
+        UserDefaults.standard.set(speed.rawValue, forKey: "clickpadScrollSpeed")
+        statusMessage = "Clickpad scroll speed: \(speed.rawValue)"
+    }
+
+    func moveAppToTop(id: String) {
+        guard let idx = apps.firstIndex(where: { $0.id == id }), idx > 0 else { return }
+        let moved = apps.remove(at: idx)
+        apps.insert(moved, at: 0)
+        if let deviceId = connectedDevice?.id {
+            appOrderByDeviceId[deviceId] = apps.map(\.id)
+            saveAppOrder()
         }
     }
 
@@ -821,9 +865,9 @@ final class RemoteController: ObservableObject {
         touchLastSendTime = now
 
         // Gentle sensitivity + exponential smoothing + per-tick cap keeps scrolling controlled and smooth
-        let scale: Double = 1.45
+        let scale = scrollSpeed.scale
         let smoothing: Double = 0.55
-        let maxStep: Double = 36.0
+        let maxStep = scrollSpeed.maxStep
 
         scrollSmoothedDX = scrollSmoothedDX * (1.0 - smoothing) + (scrollPendingDX * scale) * smoothing
         scrollSmoothedDY = scrollSmoothedDY * (1.0 - smoothing) + (scrollPendingDY * scale) * smoothing
@@ -835,6 +879,12 @@ final class RemoteController: ObservableObject {
         scrollDirty = false
 
         guard abs(stepX) >= 0.25 || abs(stepY) >= 0.25 else { return }
+
+        if abs(stepY) >= abs(stepX) {
+            activeScrollDirection = stepY > 0 ? "down" : "up"
+        } else {
+            activeScrollDirection = stepX > 0 ? "right" : "left"
+        }
 
         let nextX = touchVirtualX + stepX
         let nextY = touchVirtualY + stepY
@@ -875,13 +925,14 @@ final class RemoteController: ObservableObject {
     func scrollTouchEnded() {
         scrollIdleEndTask?.cancel()
         scrollIdleEndTask = nil
+        activeScrollDirection = nil
         guard touchActive else { return }
         touchActive = false
 
         // Flush any small remaining sub-frame delta gently before releasing
         if scrollDirty {
-            let scale: Double = 1.45
-            let maxStep: Double = 36.0
+            let scale = scrollSpeed.scale
+            let maxStep = scrollSpeed.maxStep
             let stepX = max(-maxStep, min(maxStep, scrollPendingDX * scale))
             let stepY = max(-maxStep, min(maxStep, scrollPendingDY * scale))
             touchVirtualX = max(0, min(1000, touchVirtualX + stepX))
