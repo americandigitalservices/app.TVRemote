@@ -956,7 +956,7 @@ actor AirPlayMRPClient {
         let stateStr: String = {
             switch player?.playbackState {
             case 1: return "Playing"
-            case 2: return meta != nil ? "Paused" : "Idle"
+            case 2: return (meta?.title?.isEmpty == false) ? "Paused" : "Idle"
             case 3: return "Stopped"
             case 4: return "Loading"
             case 5: return "Seeking"

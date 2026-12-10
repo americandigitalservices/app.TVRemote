@@ -30,9 +30,7 @@ struct RemoteView: View {
             tabPicker
 
             if selectedTab == .remote {
-                if let np = controller.nowPlaying, (np.title != nil || np.appName != nil) {
-                    nowPlayingCard(np)
-                }
+                nowPlayingPanel
                 siriClickpadArea
                 siriButtonMatrix
                 if showKeyboardBar {
@@ -199,60 +197,158 @@ struct RemoteView: View {
         .clipShape(Capsule())
     }
 
-    // MARK: - Now Playing
+    // MARK: - Now Playing / Playback Status Panel
 
-    private func nowPlayingCard(_ np: NowPlayingInfo) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
+    private var nowPlayingPanel: some View {
+        let np = controller.nowPlaying
+        let trimmedTitle = np?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (trimmedTitle?.isEmpty == false) ? trimmedTitle : nil
+        let trimmedArtist = np?.artist?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artist = (trimmedArtist?.isEmpty == false) ? trimmedArtist : nil
+        let trimmedApp = np?.appName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let appName = (trimmedApp?.isEmpty == false) ? trimmedApp : nil
+        let rawState = np?.deviceState
+        let isActivelyPlaying = (rawState == "Playing" || rawState == "Paused" || rawState == "Loading" || rawState == "Seeking")
+            && (title != nil || (np?.totalTime ?? 0) > 0)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(np.title ?? np.appName ?? "Now Playing")
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    if let subtitle = np.artist ?? np.appName {
-                        Text(subtitle)
+        return VStack(spacing: 6) {
+            if controller.connectedDevice == nil {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.white.opacity(0.05))
+                        .frame(width: 42, height: 42)
+                        .overlay(
+                            Image(systemName: "tv.slash")
+                                .font(.system(size: 16))
+                                .foregroundColor(.secondary.opacity(0.75))
+                        )
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Not Connected")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.7))
+                            .lineLimit(1)
+                        Text("Select an Apple TV above")
                             .font(.system(size: 11))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
+
+                    Spacer()
+
+                    statusBadge(text: "Offline", dotColor: .orange.opacity(0.85), muted: true)
                 }
+            } else if let np, isActivelyPlaying {
+                let displayTitle = title ?? appName ?? "Now Playing"
+                let displaySubtitle: String? = {
+                    if let artist, artist != displayTitle { return artist }
+                    if let appName, appName != displayTitle { return appName }
+                    return nil
+                }()
 
-                Spacer()
+                HStack(spacing: 10) {
+                    NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
 
-                if let state = np.deviceState {
-                    Text(state)
-                        .font(.system(size: 10, weight: .medium))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.1))
-                        .clipShape(Capsule())
-                }
-            }
-
-            if let pos = np.position, let total = np.totalTime, total > 0 {
-                VStack(spacing: 2) {
-                    Slider(
-                        value: Binding(
-                            get: { Double(min(pos, total)) },
-                            set: { controller.seek(to: Int($0)) }
-                        ),
-                        in: 0...Double(total)
-                    )
-                    .controlSize(.mini)
-                    HStack {
-                        Text(formatTime(pos))
-                        Spacer()
-                        Text(formatTime(total))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(displayTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                        if let displaySubtitle {
+                            Text(displaySubtitle)
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
                     }
-                    .font(.system(size: 9, design: .monospaced))
-                    .foregroundColor(.secondary)
+
+                    Spacer()
+
+                    if let state = rawState {
+                        statusBadge(
+                            text: state,
+                            dotColor: state == "Playing" ? .green : (state == "Paused" ? .orange.opacity(0.85) : .white.opacity(0.6)),
+                            muted: false
+                        )
+                    }
+                }
+
+                if let pos = np.position, let total = np.totalTime, total > 0 {
+                    VStack(spacing: 2) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(min(pos, total)) },
+                                set: { controller.seek(to: Int($0)) }
+                            ),
+                            in: 0...Double(total)
+                        )
+                        .controlSize(.mini)
+                        HStack {
+                            Text(formatTime(pos))
+                            Spacer()
+                            Text(formatTime(total))
+                        }
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(.secondary)
+                    }
+                }
+            } else {
+                // Connected, nothing actively playing (either idle on Home or idle inside an app)
+                HStack(spacing: 10) {
+                    if let np, np.appId != nil {
+                        NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
+                            .opacity(0.8)
+                    } else {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color.white.opacity(0.06))
+                            .frame(width: 42, height: 42)
+                            .overlay(
+                                Image(systemName: "appletv.fill")
+                                    .font(.system(size: 17))
+                                    .foregroundColor(.white.opacity(0.35))
+                            )
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nothing Playing")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.7))
+                            .lineLimit(1)
+                        Text(appName ?? (controller.isAirPlayConnected ? "Apple TV is idle" : "Remote ready"))
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    statusBadge(text: "Idle", dotColor: nil, muted: true)
                 }
             }
         }
         .padding(10)
-        .background(Color.white.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .background(Color.white.opacity(isActivelyPlaying ? 0.07 : 0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.white.opacity(isActivelyPlaying ? 0.10 : 0.06), lineWidth: 0.75)
+        )
+    }
+
+    private func statusBadge(text: String, dotColor: Color?, muted: Bool) -> some View {
+        HStack(spacing: 4) {
+            if let dotColor {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 5, height: 5)
+            }
+            Text(text)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(muted ? .secondary : .white.opacity(0.9))
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Color.white.opacity(muted ? 0.06 : 0.11))
+        .clipShape(Capsule())
     }
 
     private func formatTime(_ seconds: Int) -> String {
