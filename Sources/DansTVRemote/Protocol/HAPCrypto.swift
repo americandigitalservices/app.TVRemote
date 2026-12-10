@@ -202,7 +202,7 @@ final class HAPSession {
                 break
             }
             let block = Data(buffer[(start + 2)..<(start + totalNeeded)])
-            buffer = Data(buffer.dropFirst(totalNeeded))
+            buffer.removeSubrange(start..<(start + totalNeeded))
             let plain = try cipher.decrypt(block, aad: lenBytes)
             out.append(plain)
         }

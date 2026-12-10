@@ -25,8 +25,7 @@ final class AppIconLoader: ObservableObject {
     ]
 
     /// Local macOS system app bundles providing real Apple icons (used directly for apps not
-    /// listed on the App Store like App Store / Settings / Search, and as instant local
-    /// placeholders/fallbacks for the rest).
+    /// listed on the App Store like App Store / Settings / Search, and as local fallbacks).
     private static let macSystemAppPaths: [String: String] = [
         "com.apple.TVAppStore": "/System/Applications/App Store.app",
         "com.apple.TVSettings": "/System/Applications/System Settings.app",
@@ -68,51 +67,70 @@ final class AppIconLoader: ObservableObject {
     func loadIcons(for apps: [TVApp]) {
         for app in apps {
             guard icons[app.id] == nil, !pending.contains(app.id) else { continue }
-
-            // 1. Check disk cache first (App Store artwork cached from previous runs)
-            let diskURL = cacheURL(for: app.id)
-            if let data = try? Data(contentsOf: diskURL), let img = NSImage(data: data) {
-                icons[app.id] = img
-                continue
-            }
-
-            // 2. Special built-in tvOS icons rendered from real macOS assets
-            if app.id == "com.apple.TVHomeSharing" {
-                if let img = Self.renderComputersIcon() {
-                    icons[app.id] = img
-                    continue
-                }
-            } else if app.id == "com.apple.Sing" {
-                if let img = Self.renderSingIcon() {
-                    icons[app.id] = img
-                    continue
-                }
-            }
-
-            // 3. Load real macOS system app icon immediately (trimmed to fill tile cleanly)
-            if let localPath = Self.macSystemAppPaths[app.id],
-               FileManager.default.fileExists(atPath: localPath),
-               let localImg = Self.loadTrimmedSystemAppIcon(atPath: localPath) {
-                icons[app.id] = localImg
-                // If there's no App Store artwork mapping (e.g. App Store, Settings, Search), we're done!
-                if Self.appleStoreBundleIDs[app.id] == nil {
-                    continue
-                }
-            }
-
-            // 4. Fetch official full-bleed artwork from iTunes Lookup API
-            let lookupBundleId = Self.appleStoreBundleIDs[app.id] ?? app.id
-            let isMappedAppleApp = Self.appleStoreBundleIDs[app.id] != nil
             pending.insert(app.id)
-            Task {
-                defer { pending.remove(app.id) }
+
+            let diskURL = cacheURL(for: app.id)
+            let localPath = Self.macSystemAppPaths[app.id]
+            let mappedStoreId = Self.appleStoreBundleIDs[app.id]
+            let appId = app.id
+            let appName = app.name
+
+            Task { [weak self] in
+                defer { self?.pending.remove(appId) }
+
+                // 1. Check disk cache off the main thread
+                let cachedData: Data? = await Task.detached(priority: .userInitiated) {
+                    try? Data(contentsOf: diskURL)
+                }.value
+                if let cachedData, let img = NSImage(data: cachedData) {
+                    self?.icons[appId] = img
+                    return
+                }
+
+                // 2. Special built-in tvOS icons rendered & cached to disk
+                if appId == "com.apple.TVHomeSharing" || appId == "com.apple.Sing" {
+                    let renderedData: Data? = await Task.detached(priority: .userInitiated) {
+                        let img = appId == "com.apple.TVHomeSharing"
+                            ? Self.renderComputersIcon()
+                            : Self.renderSingIcon()
+                        guard let img, let png = Self.pngData(for: img) else { return nil }
+                        try? png.write(to: diskURL, options: [.atomic])
+                        return png
+                    }.value
+                    if let renderedData, let img = NSImage(data: renderedData) {
+                        self?.icons[appId] = img
+                        return
+                    }
+                }
+
+                // 3. Local macOS system app icon (pixel-trimmed off main thread and cached if no App Store mapping)
+                if let localPath, FileManager.default.fileExists(atPath: localPath) {
+                    let shouldCacheLocal = (mappedStoreId == nil)
+                    let trimmedData: Data? = await Task.detached(priority: .userInitiated) {
+                        guard let img = Self.loadTrimmedSystemAppIcon(atPath: localPath),
+                              let png = Self.pngData(for: img) else { return nil }
+                        if shouldCacheLocal {
+                            try? png.write(to: diskURL, options: [.atomic])
+                        }
+                        return png
+                    }.value
+                    if let trimmedData, let img = NSImage(data: trimmedData) {
+                        self?.icons[appId] = img
+                        if shouldCacheLocal { return }
+                    }
+                }
+
+                // 4. Fetch official 512x512 square artwork from iTunes Lookup API
+                let lookupBundleId = mappedStoreId ?? appId
                 if let data = await Self.fetchIconData(
                     bundleID: lookupBundleId,
-                    name: isMappedAppleApp ? nil : app.name
+                    name: mappedStoreId != nil ? nil : appName
                 ),
                    let img = NSImage(data: data) {
-                    try? data.write(to: diskURL)
-                    icons[app.id] = img
+                    await Task.detached(priority: .utility) {
+                        try? data.write(to: diskURL, options: [.atomic])
+                    }.value
+                    self?.icons[appId] = img
                 }
             }
         }
@@ -123,9 +141,15 @@ final class AppIconLoader: ObservableObject {
         return cacheDir.appendingPathComponent("\(safe).png")
     }
 
+    nonisolated private static func pngData(for image: NSImage) -> Data? {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+
     /// Loads a macOS .app icon and crops away its transparent outer squircle margin
-    /// so it fills the 48×34 tvOS tile cleanly edge-to-edge.
-    private static func loadTrimmedSystemAppIcon(atPath path: String) -> NSImage? {
+    /// so it fills the square tile cleanly edge-to-edge.
+    nonisolated private static func loadTrimmedSystemAppIcon(atPath path: String) -> NSImage? {
         let icon = NSWorkspace.shared.icon(forFile: path)
         var rect = NSRect(x: 0, y: 0, width: 256, height: 256)
         guard let cg = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil) else {
@@ -168,7 +192,6 @@ final class AppIconLoader: ObservableObject {
         }
 
         guard maxX > minX + 16, maxY > minY + 16 else { return icon }
-        // Slight 2% inset avoids faint anti-aliased drop-shadow fringes at the edges
         let insetX = max(2, (maxX - minX) / 50)
         let insetY = max(2, (maxY - minY) / 50)
         let cropRect = CGRect(
@@ -182,7 +205,7 @@ final class AppIconLoader: ObservableObject {
     }
 
     /// Renders macOS's real Mac computer icon centered on a square tile for Computers (Home Sharing).
-    private static func renderComputersIcon() -> NSImage? {
+    nonisolated private static func renderComputersIcon() -> NSImage? {
         guard let computer = NSImage(named: NSImage.computerName) else { return nil }
         let size = NSSize(width: 192, height: 192)
         let out = NSImage(size: size)
@@ -207,7 +230,7 @@ final class AppIconLoader: ObservableObject {
     }
 
     /// Renders a square Apple Music Sing-styled icon (Apple Music pink-red gradient + microphone glyph).
-    private static func renderSingIcon() -> NSImage? {
+    nonisolated private static func renderSingIcon() -> NSImage? {
         let size = NSSize(width: 192, height: 192)
         let out = NSImage(size: size)
         out.lockFocus()
@@ -235,10 +258,8 @@ final class AppIconLoader: ObservableObject {
         return out
     }
 
-    private static func fetchIconData(bundleID: String, name: String?) async -> Data? {
+    nonisolated private static func fetchIconData(bundleID: String, name: String?) async -> Data? {
         let country = Locale.current.region?.identifier.lowercased() ?? "us"
-        // Prefer standard iOS App Store (`entity=software`) first so we get crisp 512x512 square icons;
-        // fall back to `entity=tvSoftware` only for tvOS-exclusive apps.
         var lookupURLs: [URL] = [
             URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundleID)&entity=software&country=\(country)&limit=1"),
             URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundleID)&entity=tvSoftware&country=\(country)&limit=1"),
@@ -261,7 +282,7 @@ final class AppIconLoader: ObservableObject {
         return nil
     }
 
-    private static func parseIconURL(from data: Data) -> URL? {
+    nonisolated private static func parseIconURL(from data: Data) -> URL? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = json["results"] as? [[String: Any]],
               let first = results.first,

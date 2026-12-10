@@ -150,7 +150,7 @@ final class RawHTTPConnection: @unchecked Sendable {
 
         let bodyEnd = readBuffer.index(bodyStart, offsetBy: contentLength)
         let body = Data(readBuffer[bodyStart..<bodyEnd])
-        readBuffer = Data(readBuffer.dropFirst(needed))
+        readBuffer.removeSubrange(readBuffer.startIndex..<bodyEnd)
 
         return Response(statusCode: code, headers: headers, body: body)
     }
@@ -204,7 +204,8 @@ final class AirPlayEventChannel: @unchecked Sendable {
 
             let totalNeeded = buffer.distance(from: buffer.startIndex, to: range.upperBound) + contentLen
             if buffer.count < totalNeeded { break }
-            buffer = Data(buffer.dropFirst(totalNeeded))
+            let endIdx = buffer.index(buffer.startIndex, offsetBy: totalNeeded)
+            buffer.removeSubrange(buffer.startIndex..<endIdx)
 
             var reply = "\(proto) 200 OK\r\nContent-Length: 0\r\nAudio-Latency: 0\r\n"
             if let cseq { reply += "CSeq: \(cseq)\r\n" }

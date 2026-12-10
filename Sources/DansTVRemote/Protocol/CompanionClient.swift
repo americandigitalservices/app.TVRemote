@@ -575,7 +575,7 @@ actor CompanionClient {
 
             let header = Data(readBuffer[start..<(start + 4)])
             var payload = Data(readBuffer[(start + 4)..<(start + totalLen)])
-            readBuffer = Data(readBuffer.dropFirst(totalLen))
+            readBuffer.removeSubrange(start..<(start + totalLen))
 
             do {
                 if let cipher, !payload.isEmpty {
