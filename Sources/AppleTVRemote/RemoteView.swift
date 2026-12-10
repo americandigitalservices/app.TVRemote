@@ -360,8 +360,9 @@ struct RemoteView: View {
     // MARK: - Siri Remote Circular Clickpad (60Hz Touchpad + D-Pad Ring)
 
     private var siriClickpadArea: some View {
-        let diameter: CGFloat = 168
-        let centerDiameter: CGFloat = 76
+        let diameter: CGFloat = 220
+        let centerDiameter: CGFloat = 94
+        let armDepth: CGFloat = (diameter - centerDiameter) / 2
 
         return ZStack {
             // Outer circular anodized clickpad ring
@@ -409,9 +410,9 @@ struct RemoteView: View {
 
             // Directional click ring + recessed center Select button
             VStack(spacing: 0) {
-                ringDirectionButton(symbol: "chevron.up", action: "up", width: 64, height: 42)
+                ringDirectionButton(symbol: "chevron.up", action: "up", width: 88, height: armDepth)
                 HStack(spacing: 0) {
-                    ringDirectionButton(symbol: "chevron.left", action: "left", width: 42, height: 64)
+                    ringDirectionButton(symbol: "chevron.left", action: "left", width: armDepth, height: 88)
                     Button {
                         triggerDirection("select")
                     } label: {
@@ -436,12 +437,13 @@ struct RemoteView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Select (Return)")
-                    ringDirectionButton(symbol: "chevron.right", action: "right", width: 42, height: 64)
+                    ringDirectionButton(symbol: "chevron.right", action: "right", width: armDepth, height: 88)
                 }
-                ringDirectionButton(symbol: "chevron.down", action: "down", width: 64, height: 42)
+                ringDirectionButton(symbol: "chevron.down", action: "down", width: 88, height: armDepth)
             }
         }
         .frame(width: diameter, height: diameter)
+        .frame(maxWidth: .infinity)
         .padding(.vertical, 2)
     }
 
@@ -450,8 +452,8 @@ struct RemoteView: View {
             triggerDirection(action)
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(lastFeedback == action ? .white : .white.opacity(0.45))
+                .font(.system(size: 15, weight: .bold))
+                .foregroundColor(lastFeedback == action ? .white : .white.opacity(0.48))
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
         }
@@ -470,30 +472,31 @@ struct RemoteView: View {
         }
     }
 
-    // MARK: - Siri Remote 2-Column Button Matrix
+    // MARK: - Siri Remote 2-Column Button Matrix (Full Width)
 
     private var siriButtonMatrix: some View {
-        let buttonSize: CGFloat = 50
-        let vSpacing: CGFloat = 12
-        let hSpacing: CGFloat = 34
-        let rockerHeight: CGFloat = buttonSize * 2 + vSpacing
+        let buttonHeight: CGFloat = 46
+        let vSpacing: CGFloat = 10
+        let hSpacing: CGFloat = 12
+        let rockerHeight: CGFloat = buttonHeight * 2 + vSpacing
+        let cornerRadius: CGFloat = buttonHeight / 2
 
         return VStack(spacing: vSpacing) {
             // Row 1: Back (<) | TV / Home
             HStack(spacing: hSpacing) {
-                siriCircleButton(
+                siriPillButton(
                     symbol: "chevron.backward",
                     label: "Back (Esc / ⌫)",
-                    size: buttonSize,
+                    height: buttonHeight,
                     highlighted: lastFeedback == "menu"
                 ) {
                     controller.sendCommand("menu")
                     flashFeedback("menu")
                 }
 
-                HoldActionCircleButton(
+                HoldActionPillButton(
                     symbol: "tv",
-                    size: buttonSize,
+                    height: buttonHeight,
                     highlighted: lastFeedback == "home",
                     help: "Home (Hold = Control Center)",
                     onTap: {
@@ -510,26 +513,27 @@ struct RemoteView: View {
             // Rows 2 & 3: [ Play/Pause over Mute ] | [ Vertical Volume Rocker (+/-) ]
             HStack(alignment: .center, spacing: hSpacing) {
                 VStack(spacing: vSpacing) {
-                    siriCircleButton(
+                    siriPillButton(
                         symbol: "playpause.fill",
                         label: "Play/Pause (Space)",
-                        size: buttonSize,
+                        height: buttonHeight,
                         highlighted: lastFeedback == "playPause"
                     ) {
                         controller.sendCommand("play_pause")
                         flashFeedback("playPause")
                     }
 
-                    siriCircleButton(
+                    siriPillButton(
                         symbol: "speaker.slash.fill",
                         label: "Mute (M)",
-                        size: buttonSize,
+                        height: buttonHeight,
                         highlighted: lastFeedback == "mute"
                     ) {
                         controller.toggleMute()
                         flashFeedback("mute")
                     }
                 }
+                .frame(maxWidth: .infinity)
 
                 // Vertical Volume Rocker (+ / -)
                 VStack(spacing: 0) {
@@ -539,7 +543,8 @@ struct RemoteView: View {
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .semibold))
-                            .frame(width: buttonSize, height: (rockerHeight - 1) / 2)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: (rockerHeight - 1) / 2)
                             .background(lastFeedback == "volume_up" ? Color.white.opacity(0.24) : Color.clear)
                             .contentShape(Rectangle())
                     }
@@ -548,7 +553,7 @@ struct RemoteView: View {
 
                     Rectangle()
                         .fill(Color.white.opacity(0.14))
-                        .frame(width: 24, height: 1)
+                        .frame(width: 44, height: 1)
 
                     Button {
                         controller.sendCommand("volume_down")
@@ -556,18 +561,20 @@ struct RemoteView: View {
                     } label: {
                         Image(systemName: "minus")
                             .font(.system(size: 16, weight: .semibold))
-                            .frame(width: buttonSize, height: (rockerHeight - 1) / 2)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: (rockerHeight - 1) / 2)
                             .background(lastFeedback == "volume_down" ? Color.white.opacity(0.24) : Color.clear)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Volume Down (-)")
                 }
-                .frame(width: buttonSize, height: rockerHeight)
+                .frame(maxWidth: .infinity)
+                .frame(height: rockerHeight)
                 .background(Color.white.opacity(0.09))
-                .clipShape(Capsule())
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(
-                    Capsule()
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
                 )
             }
@@ -575,21 +582,22 @@ struct RemoteView: View {
         .padding(.vertical, 2)
     }
 
-    private func siriCircleButton(
+    private func siriPillButton(
         symbol: String,
         label: String,
-        size: CGFloat,
+        height: CGFloat,
         highlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .medium))
-                .frame(width: size, height: size)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
                 .background(highlighted ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
-                .clipShape(Circle())
+                .clipShape(Capsule())
                 .overlay(
-                    Circle()
+                    Capsule()
                         .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
                 )
         }
@@ -1029,11 +1037,11 @@ private final class WindowObserverNSView: NSView {
     }
 }
 
-// MARK: - Tap/Hold Circle Button (e.g. TV/Home + Hold for Control Center)
+// MARK: - Tap/Hold Pill Button (e.g. TV/Home + Hold for Control Center)
 
-private struct HoldActionCircleButton: View {
+private struct HoldActionPillButton: View {
     let symbol: String
-    let size: CGFloat
+    let height: CGFloat
     let highlighted: Bool
     let help: String
     let onTap: () -> Void
@@ -1047,61 +1055,65 @@ private struct HoldActionCircleButton: View {
     @State private var holdTask: Task<Void, Never>?
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 16, weight: .medium))
-            .frame(width: size, height: size)
-            .background((highlighted || isPressing) ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
-            .clipShape(Circle())
-            .overlay(
-                Circle()
-                    .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
-            )
-            .contentShape(Circle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let hitRect = CGRect(x: -6, y: -6, width: size + 12, height: size + 12)
-                        let inside = hitRect.contains(value.location)
+        GeometryReader { geo in
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: geo.size.width, height: geo.size.height)
+                .background((highlighted || isPressing) ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                )
+                .contentShape(Capsule())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let hitRect = CGRect(x: -6, y: -6, width: geo.size.width + 12, height: geo.size.height + 12)
+                            let inside = hitRect.contains(value.location)
 
-                        if !isPressing {
-                            guard inside else { return }
-                            isPressing = true
-                            draggedOutside = false
-                            didHold = false
-                            holdTask?.cancel()
-                            holdTask = Task {
-                                try? await Task.sleep(nanoseconds: UInt64(holdDuration * 1_000_000_000))
-                                guard !Task.isCancelled else { return }
-                                await MainActor.run {
-                                    didHold = true
-                                    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                                    onHold()
+                            if !isPressing {
+                                guard inside else { return }
+                                isPressing = true
+                                draggedOutside = false
+                                didHold = false
+                                holdTask?.cancel()
+                                holdTask = Task {
+                                    try? await Task.sleep(nanoseconds: UInt64(holdDuration * 1_000_000_000))
+                                    guard !Task.isCancelled else { return }
+                                    await MainActor.run {
+                                        didHold = true
+                                        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                                        onHold()
+                                    }
                                 }
+                            } else if !inside && !draggedOutside && !didHold {
+                                draggedOutside = true
+                                holdTask?.cancel()
+                                holdTask = nil
                             }
-                        } else if !inside && !draggedOutside && !didHold {
-                            draggedOutside = true
+                        }
+                        .onEnded { value in
                             holdTask?.cancel()
                             holdTask = nil
-                        }
-                    }
-                    .onEnded { value in
-                        holdTask?.cancel()
-                        holdTask = nil
-                        let hitRect = CGRect(x: -6, y: -6, width: size + 12, height: size + 12)
-                        let inside = hitRect.contains(value.location)
+                            let hitRect = CGRect(x: -6, y: -6, width: geo.size.width + 12, height: geo.size.height + 12)
+                            let inside = hitRect.contains(value.location)
 
-                        if isPressing && !didHold && !draggedOutside && inside {
-                            onTap()
+                            if isPressing && !didHold && !draggedOutside && inside {
+                                onTap()
+                            }
+                            isPressing = false
+                            draggedOutside = false
                         }
-                        isPressing = false
-                        draggedOutside = false
-                    }
-            )
-            .onDisappear {
-                holdTask?.cancel()
-                holdTask = nil
-            }
-            .help(help)
+                )
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+        }
+        .help(help)
     }
 }
 
