@@ -2,14 +2,14 @@ import SwiftUI
 import AppKit
 
 @main
-struct AppleTVRemoteApp: App {
+struct DansTVRemoteApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var controller = RemoteController()
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some Scene {
-        MenuBarExtra("Apple TV Remote", systemImage: "appletvremote.gen4.fill") {
+        MenuBarExtra("Dan's TV Remote", systemImage: "appletvremote.gen4.fill") {
             RemoteView(
                 controller: controller,
                 isFloatingWindow: false,
@@ -23,7 +23,7 @@ struct AppleTVRemoteApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Apple TV Remote", id: "floating-remote") {
+        Window("Dan's TV Remote", id: "floating-remote") {
             RemoteView(
                 controller: controller,
                 isFloatingWindow: true,

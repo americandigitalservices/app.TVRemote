@@ -61,7 +61,7 @@ final class AppIconLoader: ObservableObject {
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        self.cacheDir = caches.appendingPathComponent("AppleTVRemote/AppIcons-v2", isDirectory: true)
+        self.cacheDir = caches.appendingPathComponent("DansTVRemote/AppIcons-v2", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
     }
 

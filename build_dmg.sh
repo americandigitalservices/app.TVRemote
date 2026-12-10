@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_NAME="AppleTVRemote"
-VOL_NAME="Apple TV Remote"
+APP_NAME="DansTVRemote"
+VOL_NAME="Dan's TV Remote"
 VERSION="${1:-1.0.0}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-Apple Development: Your Name (YOUR_CERT_ID)}"
 DIST_DIR="dist"

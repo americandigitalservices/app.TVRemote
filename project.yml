@@ -1,4 +1,4 @@
-name: AppleTVRemote
+name: DansTVRemote
 options:
   bundleIdPrefix: com.americandigitalservices
   deploymentTarget:
@@ -16,33 +16,33 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
-  AppleTVRemote:
+  DansTVRemote:
     type: application
     platform: macOS
     deploymentTarget: "14.0"
     sources:
-      - path: Sources/AppleTVRemote
+      - path: Sources/DansTVRemote
       - path: Resources/Assets.xcassets
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: Apple TV Remote
+        CFBundleDisplayName: Dan's TV Remote
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSUIElement: true
-        NSLocalNetworkUsageDescription: Apple TV Remote needs local network access to discover and control Apple TVs on your Wi-Fi.
+        NSLocalNetworkUsageDescription: Dan's TV Remote needs local network access to discover and control Apple TVs on your Wi-Fi.
         NSBonjourServices:
           - _companion-link._tcp
           - _airplay._tcp
     entitlements:
-      path: Resources/AppleTVRemote.entitlements
+      path: Resources/DansTVRemote.entitlements
     settings:
       base:
-        PRODUCT_NAME: AppleTVRemote
-        PRODUCT_BUNDLE_IDENTIFIER: com.americandigitalservices.AppleTVRemote
+        PRODUCT_NAME: DansTVRemote
+        PRODUCT_BUNDLE_IDENTIFIER: com.americandigitalservices.DansTVRemote
         DEVELOPMENT_TEAM: 9ZXF22A8H2
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "Apple Development"

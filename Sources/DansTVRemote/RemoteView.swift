@@ -164,7 +164,7 @@ struct RemoteView: View {
                         }
                     }
                     Divider()
-                    Button("Quit Apple TV Remote") {
+                    Button("Quit Dan's TV Remote") {
                         controller.shutdown()
                         NSApplication.shared.terminate(nil)
                     }

@@ -16,10 +16,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "44256C9FEC6F679DFA0248BE"
-               BuildableName = "AppleTVRemote.app"
-               BlueprintName = "AppleTVRemote"
-               ReferencedContainer = "container:AppleTVRemote.xcodeproj">
+               BlueprintIdentifier = "D569136A7D021A8C62C685D8"
+               BuildableName = "DansTVRemote.app"
+               BlueprintName = "DansTVRemote"
+               ReferencedContainer = "container:DansTVRemote.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -33,10 +33,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "44256C9FEC6F679DFA0248BE"
-            BuildableName = "AppleTVRemote.app"
-            BlueprintName = "AppleTVRemote"
-            ReferencedContainer = "container:AppleTVRemote.xcodeproj">
+            BlueprintIdentifier = "D569136A7D021A8C62C685D8"
+            BuildableName = "DansTVRemote.app"
+            BlueprintName = "DansTVRemote"
+            ReferencedContainer = "container:DansTVRemote.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -58,10 +58,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "44256C9FEC6F679DFA0248BE"
-            BuildableName = "AppleTVRemote.app"
-            BlueprintName = "AppleTVRemote"
-            ReferencedContainer = "container:AppleTVRemote.xcodeproj">
+            BlueprintIdentifier = "D569136A7D021A8C62C685D8"
+            BuildableName = "DansTVRemote.app"
+            BlueprintName = "DansTVRemote"
+            ReferencedContainer = "container:DansTVRemote.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
@@ -77,10 +77,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "44256C9FEC6F679DFA0248BE"
-            BuildableName = "AppleTVRemote.app"
-            BlueprintName = "AppleTVRemote"
-            ReferencedContainer = "container:AppleTVRemote.xcodeproj">
+            BlueprintIdentifier = "D569136A7D021A8C62C685D8"
+            BuildableName = "DansTVRemote.app"
+            BlueprintName = "DansTVRemote"
+            ReferencedContainer = "container:DansTVRemote.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>

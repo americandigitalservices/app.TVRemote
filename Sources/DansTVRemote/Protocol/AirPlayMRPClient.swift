@@ -478,7 +478,7 @@ actor AirPlayMRPClient {
         self.pairingServerPubKey = pubKey
     }
 
-    func finishPairing(pin: String, displayName: String = "Apple TV Remote") async throws -> HAPCredentials {
+    func finishPairing(pin: String, displayName: String = "Dan's TV Remote") async throws -> HAPCredentials {
         guard let auth = pairingAuth, let conn = http else {
             throw HAPError.protocolError("AirPlay pairing not started")
         }

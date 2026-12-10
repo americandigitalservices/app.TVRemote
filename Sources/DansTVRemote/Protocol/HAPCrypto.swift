@@ -364,7 +364,7 @@ final class HAPAuthHandler {
         return try srpClient.process(serverPublicKey: serverPublicKey, salt: salt)
     }
 
-    func step3(displayName: String? = "Apple TV Remote") throws -> Data {
+    func step3(displayName: String? = "Dan's TV Remote") throws -> Data {
         guard let srp else { throw HAPError.protocolError("SRP not initialized") }
 
         let controllerX = hapHKDF(

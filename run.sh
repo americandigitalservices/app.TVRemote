@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [ ! -d "AppleTVRemote.app" ]; then
+if [ ! -d "DansTVRemote.app" ]; then
     ./build_app.sh
 fi
-open AppleTVRemote.app
+open DansTVRemote.app

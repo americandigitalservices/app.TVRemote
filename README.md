@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="docs/app-icon.png" width="128" alt="Apple TV Remote App Icon" />
+  <img src="docs/app-icon.png" width="128" alt="Dan's TV Remote App Icon" />
 </p>
 
-<h1 align="center">Apple TV Remote for macOS</h1>
+<h1 align="center">Dan's TV Remote for macOS</h1>
 
 <p align="center">
   A lightweight, <strong>100% pure native Swift</strong> macOS menu bar & floating remote for Apple TV (tvOS 15+) — zero external dependencies, speaking Companion Link and AirPlay 2 / MRP natively over your local Wi-Fi.
 </p>
 
 <p align="center">
-  <img src="docs/screenshot-remote.png" width="320" alt="Apple TV Remote Screenshot" />
+  <img src="docs/screenshot-remote.png" width="320" alt="Dan's TV Remote Screenshot" />
 </p>
 
 ---
@@ -33,7 +33,7 @@ Many home routers, mesh Wi-Fi networks, and Wi-Fi ↔ Ethernet bridges filter or
 
 Tools like `itsytv` rely exclusively on multicast `_companion-link._tcp.local.` browsing (and require the `rpFl` TXT flag `0x4000` to resolve within a 5-second retry window) with no manual IP or unicast fallback — so on networks that drop multicast mDNS, the Apple TV never appears at all.
 
-This app uses a **4-layer native discovery pipeline** ([`DeviceDiscovery.swift`](Sources/AppleTVRemote/DeviceDiscovery.swift)):
+This app uses a **4-layer native discovery pipeline** ([`DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift)):
 
 1. **Dual Bonjour browsing** — listens for both `_airplay._tcp.` and `_companion-link._tcp.` simultaneously (without discarding devices on missing TXT flags).
 2. **Automatic ARP neighbor probing** — reads active local IPv4 neighbors from the Mac's ARP cache and probes them directly over unicast TCP.
@@ -48,16 +48,16 @@ Requires **macOS 14+** and **Xcode 16+** (optional: `brew install xcodegen` if e
 
 ```bash
 # Open in Xcode
-open AppleTVRemote.xcodeproj
+open DansTVRemote.xcodeproj
 
-# Build signed local Release app (AppleTVRemote.app)
-./build_app.sh
+# Build signed local Release app (DansTVRemote.app)
+make
 
-# Build signed drag-to-Applications DMG (dist/AppleTVRemote-1.0.0.dmg)
-./build_dmg.sh
+# Build and launch (replaces any running instance)
+make test
 
-# Launch the app
-./run.sh
+# Build signed drag-to-Applications DMG (dist/DansTVRemote-1.0.0.dmg)
+make dmg
 ```
 
 > **Note:** Update `DEVELOPMENT_TEAM` in `project.yml` (and `SIGN_IDENTITY` when running `./build_dmg.sh`) to your own Apple Development team if building on another Mac.
@@ -68,10 +68,10 @@ open AppleTVRemote.xcodeproj
 
 Zero SwiftPM dependencies — built entirely on Apple system frameworks (`SwiftUI`, `AppKit`, `Network`, `CryptoKit`, `Carbon`, `ServiceManagement`):
 
-* [`Sources/AppleTVRemote/Protocol/BigUInt.swift`](Sources/AppleTVRemote/Protocol/BigUInt.swift) & [`HAPCrypto.swift`](Sources/AppleTVRemote/Protocol/HAPCrypto.swift) — 3072-bit SRP-6a, TLV8, Curve25519/Ed25519, ChaCha20-Poly1305, HKDF-SHA512, and HAPSession framing
-* [`Sources/AppleTVRemote/Protocol/OPACK.swift`](Sources/AppleTVRemote/Protocol/OPACK.swift) & [`CompanionClient.swift`](Sources/AppleTVRemote/Protocol/CompanionClient.swift) — Companion Link protocol (HID buttons, 60Hz touch streaming, live RTI keyboard, apps, keep-alive)
-* [`Sources/AppleTVRemote/Protocol/MiniProtobuf.swift`](Sources/AppleTVRemote/Protocol/MiniProtobuf.swift) & [`AirPlayMRPClient.swift`](Sources/AppleTVRemote/Protocol/AirPlayMRPClient.swift) — AirPlay 2 RTSP/Event/DataStream tunnel + MRP Protobuf Now Playing, artwork, seek, and HDMI-CEC mute
-* [`Sources/AppleTVRemote/DeviceDiscovery.swift`](Sources/AppleTVRemote/DeviceDiscovery.swift) — Bonjour + ARP + unicast `/info` discovery
+* [`Sources/DansTVRemote/Protocol/BigUInt.swift`](Sources/DansTVRemote/Protocol/BigUInt.swift) & [`HAPCrypto.swift`](Sources/DansTVRemote/Protocol/HAPCrypto.swift) — 3072-bit SRP-6a, TLV8, Curve25519/Ed25519, ChaCha20-Poly1305, HKDF-SHA512, and HAPSession framing
+* [`Sources/DansTVRemote/Protocol/OPACK.swift`](Sources/DansTVRemote/Protocol/OPACK.swift) & [`CompanionClient.swift`](Sources/DansTVRemote/Protocol/CompanionClient.swift) — Companion Link protocol (HID buttons, 60Hz touch streaming, live RTI keyboard, apps, keep-alive)
+* [`Sources/DansTVRemote/Protocol/MiniProtobuf.swift`](Sources/DansTVRemote/Protocol/MiniProtobuf.swift) & [`AirPlayMRPClient.swift`](Sources/DansTVRemote/Protocol/AirPlayMRPClient.swift) — AirPlay 2 RTSP/Event/DataStream tunnel + MRP Protobuf Now Playing, artwork, seek, and HDMI-CEC mute
+* [`Sources/DansTVRemote/DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift) — Bonjour + ARP + unicast `/info` discovery
 * [`Resources/AppIcon.svg`](Resources/AppIcon.svg) & [`Resources/DMGIcon.svg`](Resources/DMGIcon.svg) — Scalable vector icon sources
 
 ---

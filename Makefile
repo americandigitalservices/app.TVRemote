@@ -1,27 +1,32 @@
-APP_NAME := AppleTVRemote
+APP_NAME := DansTVRemote
 APP_BUNDLE := $(APP_NAME).app
-BUNDLE_ID := com.americandigitalservices.AppleTVRemote
+BUNDLE_ID := com.americandigitalservices.DansTVRemote
+LEGACY_APP_NAME := AppleTVRemote
+LEGACY_BUNDLE_ID := com.americandigitalservices.AppleTVRemote
 VERSION ?= 1.0.0
 
 .DEFAULT_GOAL := build
 .PHONY: build test dmg clean
 
-## Build signed local AppleTVRemote.app
+## Build signed local DansTVRemote.app
 build:
 	./build_app.sh
 
-## Build and launch AppleTVRemote.app, replacing any running instance
+## Build and launch DansTVRemote.app, replacing any running instance
 test: build
-	@if pgrep -x "$(APP_NAME)" >/dev/null 2>&1; then \
-		echo "Stopping running $(APP_NAME)..."; \
-		osascript -e 'tell application id "$(BUNDLE_ID)" to quit' >/dev/null 2>&1 || true; \
-		pkill -x "$(APP_NAME)" 2>/dev/null || true; \
-		for i in 1 2 3 4 5 6 7 8 9 10; do \
-			pgrep -x "$(APP_NAME)" >/dev/null 2>&1 || break; \
-			sleep 0.2; \
-		done; \
-		pkill -9 -x "$(APP_NAME)" 2>/dev/null || true; \
-	fi
+	@for proc in "$(APP_NAME)" "$(LEGACY_APP_NAME)"; do \
+		if pgrep -x "$$proc" >/dev/null 2>&1; then \
+			echo "Stopping running $$proc..."; \
+			osascript -e 'tell application id "$(BUNDLE_ID)" to quit' >/dev/null 2>&1 || true; \
+			osascript -e 'tell application id "$(LEGACY_BUNDLE_ID)" to quit' >/dev/null 2>&1 || true; \
+			pkill -x "$$proc" 2>/dev/null || true; \
+			for i in 1 2 3 4 5 6 7 8 9 10; do \
+				pgrep -x "$$proc" >/dev/null 2>&1 || break; \
+				sleep 0.2; \
+			done; \
+			pkill -9 -x "$$proc" 2>/dev/null || true; \
+		fi; \
+	done
 	@echo "Launching $(APP_BUNDLE)..."
 	@open -n "./$(APP_BUNDLE)"
 

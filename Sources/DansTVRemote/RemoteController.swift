@@ -157,7 +157,7 @@ final class RemoteController: ObservableObject {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                 NSWorkspace.shared.open(url)
             }
-            statusMessage = "Enable Apple TV Remote in System Settings → Accessibility"
+            statusMessage = "Enable Dan's TV Remote in System Settings → Accessibility"
         }
     }
 

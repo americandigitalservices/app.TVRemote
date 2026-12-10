@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "AppleTVRemote",
+    name: "DansTVRemote",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "AppleTVRemote", targets: ["AppleTVRemote"])
+        .executable(name: "DansTVRemote", targets: ["DansTVRemote"])
     ],
     targets: [
         .executableTarget(
-            name: "AppleTVRemote",
-            path: "Sources/AppleTVRemote"
+            name: "DansTVRemote",
+            path: "Sources/DansTVRemote"
         )
     ]
 )

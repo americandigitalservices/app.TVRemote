@@ -115,7 +115,7 @@ actor CompanionClient {
         self.pairingServerPubKey = pubKey
     }
 
-    func finishPairing(pin: String, displayName: String = "Apple TV Remote") async throws -> HAPCredentials {
+    func finishPairing(pin: String, displayName: String = "Dan's TV Remote") async throws -> HAPCredentials {
         guard let auth = pairingAuth else {
             throw HAPError.protocolError("Companion pairing not started")
         }
