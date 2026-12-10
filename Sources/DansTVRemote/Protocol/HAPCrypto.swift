@@ -130,7 +130,10 @@ final class HAPChaCha20Cipher {
         } else {
             sealed = try ChaChaPoly.seal(plaintext, using: outKey, nonce: nonce)
         }
-        return sealed.ciphertext + sealed.tag
+        var out = Data(capacity: sealed.ciphertext.count + sealed.tag.count)
+        out.append(sealed.ciphertext)
+        out.append(sealed.tag)
+        return out
     }
 
     func decrypt(_ ciphertextAndTag: Data, nonce explicitNonce: Data? = nil, aad: Data? = nil) throws -> Data {
