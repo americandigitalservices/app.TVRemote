@@ -228,7 +228,6 @@ struct RemoteView: View {
         let appName = (trimmedApp?.isEmpty == false) ? trimmedApp : nil
         let rawState = np?.deviceState
         let isActivelyPlaying = (rawState == "Playing" || rawState == "Paused" || rawState == "Loading" || rawState == "Seeking")
-            && (title != nil || (np?.totalTime ?? 0) > 0)
 
         return VStack(spacing: 6) {
             if controller.connectedDevice == nil {
@@ -291,7 +290,8 @@ struct RemoteView: View {
                     }
                 }
 
-                if let pos = np.position, let total = np.totalTime, total > 0 {
+                if let total = np.totalTime, total > 0 {
+                    let pos = np.position ?? 0
                     VStack(spacing: 2) {
                         Slider(
                             value: Binding(
