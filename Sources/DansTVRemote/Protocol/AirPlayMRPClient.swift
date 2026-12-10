@@ -788,7 +788,7 @@ actor AirPlayMRPClient {
 
     // MARK: - MRP Incoming Protobuf Handling
 
-    private func handleMRPProtobuf(_ data: Data) {
+    func handleMRPProtobuf(_ data: Data) {
         let msg = ProtoReader(data: data)
         guard let rawType = msg.first(1)?.intValue,
               let msgType = MRPMessageType(rawValue: rawType) else {

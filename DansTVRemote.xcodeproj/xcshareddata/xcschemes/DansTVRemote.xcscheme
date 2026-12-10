@@ -40,6 +40,17 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "F10C37C23EB18E4217F55DDE"
+               BuildableName = "DansTVRemoteTests.xctest"
+               BlueprintName = "DansTVRemoteTests"
+               ReferencedContainer = "container:DansTVRemote.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

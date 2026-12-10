@@ -63,7 +63,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var controller: RemoteController?
     var onToggleFloating: (() -> Void)?
 
+    private var isRunningUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
+        guard !isRunningUnitTests else { return }
         // Register local keyboard monitor before MenuBarExtra opens so Escape (Back/Menu)
         // is intercepted ahead of AppKit's menu-bar popover dismissal handlers.
         Task { @MainActor in
@@ -72,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !isRunningUnitTests else { return }
         NSApp.setActivationPolicy(.accessory)
         Task { @MainActor in
             RemoteKeyboardRouter.shared.install()

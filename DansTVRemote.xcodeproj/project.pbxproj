@@ -30,7 +30,18 @@
 		CA0853CEAE98E2DEF87BE086 /* TCPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */; };
 		DD1802CF2FF13FEFE2DD0DEB /* HAPCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B61316016392F2848A070 /* HAPCrypto.swift */; };
 		E199C78A6A3905196F33D17A /* DeviceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E128E476E3829F2B86681DC /* DeviceDiscovery.swift */; };
+		E62FBD13D74F4DC8644AFEDE /* ProtocolAndStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE318351A6BB4766A545FB15 /* ProtocolAndStateTests.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		554C41F685DD8120FFAAC9B0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7B7B25B833D0344652AC2B23 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D569136A7D021A8C62C685D8;
+			remoteInfo = DansTVRemote;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		0D709BCFBD7DD30301B59972 /* RemoteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteController.swift; sourceTree = "<group>"; };
@@ -49,6 +60,8 @@
 		79266FA357297391420201C1 /* OPACK.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPACK.swift; sourceTree = "<group>"; };
 		97B15C7B4CECE5AF9091D001 /* CredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStore.swift; sourceTree = "<group>"; };
 		9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirPlayMRPClient.swift; sourceTree = "<group>"; };
+		B14512C214A2DA7997EF1368 /* DansTVRemoteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DansTVRemoteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BE318351A6BB4766A545FB15 /* ProtocolAndStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolAndStateTests.swift; sourceTree = "<group>"; };
 		C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingArtworkView.swift; sourceTree = "<group>"; };
 		DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconFetcher.swift; sourceTree = "<group>"; };
 		E8604B6FED7D14AAD632D7EC /* HardwareMediaKeyInterceptor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareMediaKeyInterceptor.swift; sourceTree = "<group>"; };
@@ -75,6 +88,7 @@
 			isa = PBXGroup;
 			children = (
 				53474D9A731BA999466BF653 /* DansTVRemote */,
+				E19FF0B60398A103B6DE2B6F /* DansTVRemoteTests */,
 				F359CDC12CDB24B025BD31A2 /* Resources */,
 				569078457ED763BF9824C22F /* Products */,
 			);
@@ -103,6 +117,7 @@
 			isa = PBXGroup;
 			children = (
 				F3971A90DC09D03196831DE7 /* DansTVRemote.app */,
+				B14512C214A2DA7997EF1368 /* DansTVRemoteTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -129,6 +144,15 @@
 				384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */,
 			);
 			path = Protocol;
+			sourceTree = "<group>";
+		};
+		E19FF0B60398A103B6DE2B6F /* DansTVRemoteTests */ = {
+			isa = PBXGroup;
+			children = (
+				BE318351A6BB4766A545FB15 /* ProtocolAndStateTests.swift */,
+			);
+			name = DansTVRemoteTests;
+			path = Tests/DansTVRemoteTests;
 			sourceTree = "<group>";
 		};
 		F359CDC12CDB24B025BD31A2 /* Resources */ = {
@@ -160,6 +184,24 @@
 			productReference = F3971A90DC09D03196831DE7 /* DansTVRemote.app */;
 			productType = "com.apple.product-type.application";
 		};
+		F10C37C23EB18E4217F55DDE /* DansTVRemoteTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1EB3B50EDE62F6F96958CB88 /* Build configuration list for PBXNativeTarget "DansTVRemoteTests" */;
+			buildPhases = (
+				2483BA81BED57BF19C5587E4 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				25195866D9C24C126FE4E6C0 /* PBXTargetDependency */,
+			);
+			name = DansTVRemoteTests;
+			packageProductDependencies = (
+			);
+			productName = DansTVRemoteTests;
+			productReference = B14512C214A2DA7997EF1368 /* DansTVRemoteTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -170,6 +212,10 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					D569136A7D021A8C62C685D8 = {
+						DevelopmentTeam = 9ZXF22A8H2;
+						ProvisioningStyle = Automatic;
+					};
+					F10C37C23EB18E4217F55DDE = {
 						DevelopmentTeam = 9ZXF22A8H2;
 						ProvisioningStyle = Automatic;
 					};
@@ -190,6 +236,7 @@
 			projectRoot = "";
 			targets = (
 				D569136A7D021A8C62C685D8 /* DansTVRemote */,
+				F10C37C23EB18E4217F55DDE /* DansTVRemoteTests */,
 			);
 		};
 /* End PBXProject section */
@@ -206,6 +253,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		2483BA81BED57BF19C5587E4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E62FBD13D74F4DC8644AFEDE /* ProtocolAndStateTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E042D74B9A4AA4AE428F8C05 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -237,7 +292,57 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		25195866D9C24C126FE4E6C0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D569136A7D021A8C62C685D8 /* DansTVRemote */;
+			targetProxy = 554C41F685DD8120FFAAC9B0 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		02CF9445C8AAF726A1EE4E4E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 9ZXF22A8H2;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.americandigitalservices.DansTVRemoteTests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DansTVRemote.app/Contents/MacOS/DansTVRemote";
+			};
+			name = Debug;
+		};
+		1D87BAA7A5F4AFD336F45891 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 9ZXF22A8H2;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.americandigitalservices.DansTVRemoteTests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DansTVRemote.app/Contents/MacOS/DansTVRemote";
+			};
+			name = Release;
+		};
 		41B8F292559951AB9350645F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -414,6 +519,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		1EB3B50EDE62F6F96958CB88 /* Build configuration list for PBXNativeTarget "DansTVRemoteTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				02CF9445C8AAF726A1EE4E4E /* Debug */,
+				1D87BAA7A5F4AFD336F45891 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		30EB9D081FD52BA8E147D812 /* Build configuration list for PBXNativeTarget "DansTVRemote" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

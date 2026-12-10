@@ -6,7 +6,7 @@ LEGACY_BUNDLE_ID := com.americandigitalservices.AppleTVRemote
 VERSION ?= 1.0.0
 
 .DEFAULT_GOAL := build
-.PHONY: build test dmg clean
+.PHONY: build test unit-test dmg clean
 
 ## Build signed local DansTVRemote.app
 build:
@@ -29,6 +29,10 @@ test: build
 	done
 	@echo "Launching $(APP_BUNDLE)..."
 	@open -n "./$(APP_BUNDLE)"
+
+## Run XCTest unit test suite
+unit-test:
+	xcodebuild -project DansTVRemote.xcodeproj -scheme DansTVRemote -derivedDataPath DerivedData -allowProvisioningUpdates test
 
 ## Build signed drag-to-Applications DMG (override version via: make dmg VERSION=1.0.1)
 dmg:

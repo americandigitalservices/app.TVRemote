@@ -106,6 +106,7 @@ final class RemoteController: ObservableObject {
     private let lastDeviceKey = "lastConnectedDeviceId"
 
     init() {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         installWakeObserver()
         Task {

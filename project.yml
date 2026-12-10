@@ -50,4 +50,23 @@ targets:
         COMBINE_HIDPI_IMAGES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     scheme:
-      testTargets: []
+      testTargets:
+        - DansTVRemoteTests
+
+  DansTVRemoteTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Tests/DansTVRemoteTests
+    dependencies:
+      - target: DansTVRemote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.americandigitalservices.DansTVRemoteTests
+        GENERATE_INFOPLIST_FILE: YES
+        DEVELOPMENT_TEAM: 9ZXF22A8H2
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "Apple Development"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/DansTVRemote.app/Contents/MacOS/DansTVRemote
+        BUNDLE_LOADER: $(TEST_HOST)
