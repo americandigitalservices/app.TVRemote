@@ -8,6 +8,9 @@ enum AppLog {
     static let discovery = Logger(subsystem: subsystem, category: "discovery")
     static let companion = Logger(subsystem: subsystem, category: "companion")
     static let airplay = Logger(subsystem: subsystem, category: "airplay")
+    static let samsung = Logger(subsystem: subsystem, category: "samsung")
+    static let roku = Logger(subsystem: subsystem, category: "roku")
+    static let firetv = Logger(subsystem: subsystem, category: "firetv")
     static let icons = Logger(subsystem: subsystem, category: "icons")
 }
 

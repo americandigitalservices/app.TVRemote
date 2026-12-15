@@ -1,23 +1,109 @@
 import Foundation
 
-struct AppleTVDevice: Identifiable, Codable, Equatable {
+enum TVPlatform: String, Codable, CaseIterable, Hashable {
+    case appleTV
+    case samsung
+    case roku
+    case fireTV
+
+    var displayName: String {
+        switch self {
+        case .appleTV: return "Apple TV"
+        case .samsung: return "Samsung TV"
+        case .roku: return "Roku"
+        case .fireTV: return "Fire TV"
+        }
+    }
+
+    var shortBadge: String {
+        switch self {
+        case .appleTV: return "Apple TV"
+        case .samsung: return "Samsung"
+        case .roku: return "Roku"
+        case .fireTV: return "Fire TV"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .appleTV: return "appletv.fill"
+        case .samsung: return "tv.fill"
+        case .roku: return "play.tv.fill"
+        case .fireTV: return "flame.fill"
+        }
+    }
+}
+
+struct TVCapabilities: OptionSet, Equatable {
+    let rawValue: Int
+
+    static let nowPlaying   = TVCapabilities(rawValue: 1 << 0)
+    static let scrubbing    = TVCapabilities(rawValue: 1 << 1)
+    static let apps         = TVCapabilities(rawValue: 1 << 2)
+    static let liveKeyboard = TVCapabilities(rawValue: 1 << 3)
+    static let touchpad     = TVCapabilities(rawValue: 1 << 4)
+    static let inputSource  = TVCapabilities(rawValue: 1 << 5)
+    static let wakeOnLAN    = TVCapabilities(rawValue: 1 << 6)
+}
+
+struct TVDevice: Identifiable, Codable, Equatable {
     let id: String
     var name: String
     let address: String
+    var platform: TVPlatform = .appleTV
     var model: String
     var os: String
-    var companionPort: UInt16
-    var airplayPort: UInt16
-    var companionPaired: Bool
-    var airplayPaired: Bool
-    var connected: Bool
+    var companionPort: UInt16 = 49153
+    var airplayPort: UInt16 = 7000
+    var servicePort: UInt16 = 0
+    var macAddress: String? = nil
+    var companionPaired: Bool = false
+    var airplayPaired: Bool = false
+    var samsungTokenSaved: Bool = false
+    var fireTVTokenSaved: Bool = false
+    var adbAvailable: Bool = false
+    var fireTVUseADB: Bool = false
+    var connected: Bool = false
 
-    var paired: Bool { companionPaired }
+    /// Whether the device can connect immediately without a PIN prompt.
+    var paired: Bool {
+        switch platform {
+        case .appleTV:
+            return companionPaired
+        case .roku:
+            return true
+        case .samsung:
+            return samsungTokenSaved
+        case .fireTV:
+            return fireTVUseADB ? true : fireTVTokenSaved
+        }
+    }
+
+    var capabilities: TVCapabilities {
+        switch platform {
+        case .appleTV:
+            return [.nowPlaying, .scrubbing, .apps, .liveKeyboard, .touchpad]
+        case .samsung:
+            var caps: TVCapabilities = [.apps, .liveKeyboard, .inputSource]
+            if macAddress != nil { caps.insert(.wakeOnLAN) }
+            return caps
+        case .roku:
+            return [.nowPlaying, .apps, .liveKeyboard, .inputSource]
+        case .fireTV:
+            if fireTVUseADB {
+                return [.nowPlaying, .apps, .liveKeyboard, .inputSource]
+            }
+            return [.apps, .liveKeyboard, .inputSource]
+        }
+    }
 }
+
+typealias AppleTVDevice = TVDevice
 
 struct TVApp: Identifiable, Codable, Equatable {
     let id: String
     let name: String
+    var iconURL: String? = nil
 }
 
 struct NowPlayingInfo: Codable, Equatable {
@@ -38,4 +124,9 @@ struct NowPlayingInfo: Codable, Equatable {
 struct StoredDeviceCredentials: Codable {
     var companion: HAPCredentials?
     var airplay: HAPCredentials?
+    var platform: TVPlatform?
+    var samsungToken: String?
+    var samsungMac: String?
+    var fireTVClientToken: String?
+    var fireTVUseADB: Bool?
 }
