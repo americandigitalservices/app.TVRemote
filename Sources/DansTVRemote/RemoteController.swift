@@ -130,6 +130,7 @@ final class RemoteController: ObservableObject {
     @Published var isKeyboardFocusedOnTV = false
     @Published var statusMessage: String?
     @Published var errorMessage: String?
+    @Published var localNetworkDenied = false
 
     // Pairing sheet state
     @Published var pairingDevice: TVDevice?
@@ -352,6 +353,11 @@ final class RemoteController: ObservableObject {
     }
 
     private func handleSystemWake() async {
+        #if os(iOS)
+        if devices.isEmpty && !isScanning {
+            await scanDevices()
+        }
+        #endif
         guard let device = connectedDevice else { return }
         AppLog.app.info("System woke from sleep; verifying connection to \(device.name, privacy: .public)")
         try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -364,6 +370,7 @@ final class RemoteController: ObservableObject {
     func scanDevices(manualHost: String? = nil) async {
         isScanning = true
         errorMessage = nil
+        localNetworkDenied = false
         defer { isScanning = false }
 
         let trimmed = manualHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -379,7 +386,8 @@ final class RemoteController: ObservableObject {
             }
         }
 
-        let found = await DeviceDiscovery.scan(knownHosts: store.knownHosts, explicitHosts: explicit)
+        let scanResult = await DeviceDiscovery.scanDetailed(knownHosts: store.knownHosts, explicitHosts: explicit)
+        let found = scanResult.endpoints
         for ep in found {
             store.rememberHost(ep.host)
         }
@@ -387,8 +395,15 @@ final class RemoteController: ObservableObject {
         mergeDiscoveredEndpoints(combinedFound, replaceAll: explicit.isEmpty)
 
         if devices.isEmpty {
-            statusMessage = trimmed.isEmpty ? "No TVs found on Wi-Fi" : "Could not reach \(trimmed)"
+            if scanResult.localNetworkDenied {
+                localNetworkDenied = true
+                errorMessage = "Local Network permission is off in iOS Settings."
+                statusMessage = "Local Network access disabled"
+            } else {
+                statusMessage = trimmed.isEmpty ? "No TVs found on Wi-Fi" : "Could not reach \(trimmed)"
+            }
         } else {
+            localNetworkDenied = false
             statusMessage = "Found \(devices.count) TV\(devices.count == 1 ? "" : "s")"
         }
     }

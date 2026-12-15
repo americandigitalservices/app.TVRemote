@@ -29,9 +29,12 @@
 	<array>
 		<string>_companion-link._tcp</string>
 		<string>_airplay._tcp</string>
+		<string>_raop._tcp</string>
 		<string>_amzn-wplay._tcp</string>
 		<string>_androidtvremote2._tcp</string>
+		<string>_googlecast._tcp</string>
 		<string>_viziocast._tcp</string>
+		<string>_samsungmsf._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Dan's TV Remote needs local network access to discover and control Apple TV, Samsung, LG, Roku, Fire TV, Google TV, Vizio, and Sony TVs on your Wi-Fi.</string>

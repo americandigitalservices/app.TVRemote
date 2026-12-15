@@ -132,6 +132,11 @@ struct RemoteView: View {
                 }
             }
             .preferredColorScheme(.dark)
+            .task {
+                if controller.devices.isEmpty && !controller.isScanning {
+                    await controller.scanDevices()
+                }
+            }
         }
         .sheet(isPresented: $controller.isPairingInProgress) {
             pairingSheet
@@ -1225,10 +1230,28 @@ struct RemoteView: View {
             #endif
 
             if controller.devices.isEmpty {
-                Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No TVs discovered yet.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                if controller.localNetworkDenied {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Local Network permission is turned off. Enable it in Settings → Privacy & Security → Local Network so Dan's TV Remote can find TVs on your Wi-Fi.")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                        #if os(iOS)
+                        Button("Open iOS Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                        #endif
+                    }
                     .padding(.vertical, 6)
+                } else {
+                    Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No TVs discovered yet.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .padding(.vertical, 6)
+                }
             } else {
                 ForEach(controller.devices) { device in
                     VStack(alignment: .leading, spacing: 4) {

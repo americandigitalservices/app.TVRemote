@@ -23,6 +23,11 @@ final class DeviceDiscovery {
         let adbAvailable: Bool
     }
 
+    struct ScanResult {
+        let endpoints: [DiscoveredEndpoint]
+        let localNetworkDenied: Bool
+    }
+
     private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 5555]
     private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008]
 
@@ -31,9 +36,18 @@ final class DeviceDiscovery {
         explicitHosts: [String] = [],
         timeoutSeconds: TimeInterval = 2.5
     ) async -> [DiscoveredEndpoint] {
+        await scanDetailed(knownHosts: knownHosts, explicitHosts: explicitHosts, timeoutSeconds: timeoutSeconds).endpoints
+    }
+
+    static func scanDetailed(
+        knownHosts: [String],
+        explicitHosts: [String] = [],
+        timeoutSeconds: TimeInterval = 2.5
+    ) async -> ScanResult {
         let isExplicit = !explicitHosts.isEmpty
         var openPortsByHost: [String: Set<UInt16>] = [:]
         var ssdpLocations: [String: Set<String>] = [:]
+        var localNetworkDenied = false
 
         if isExplicit {
             let ports = sweepPorts + explicitExtraPorts
@@ -47,30 +61,36 @@ final class DeviceDiscovery {
             async let ssdpTask = browseSSDPHosts(timeoutSeconds: min(2.0, timeoutSeconds))
             async let arpTask = readARPNeighborIPs()
             async let subnetTask = sweepLocalSubnetsForTVPorts()
-            let (bonjourHosts, ssdpResult, arpHosts, subnetOpenPorts) = await (bonjourTask, ssdpTask, arpTask, subnetTask)
+            let (bonjourResult, ssdpResult, arpHosts, subnetOpenPorts) = await (bonjourTask, ssdpTask, arpTask, subnetTask)
 
+            localNetworkDenied = bonjourResult.policyDenied
             openPortsByHost = subnetOpenPorts
             ssdpLocations = ssdpResult.locationsByHost
 
             // Also run a fast targeted port check (including Sony :80 and Vizio :9000) on known/Bonjour/SSDP/ARP hosts
             var priorityHosts = Set<String>(knownHosts)
-            priorityHosts.formUnion(bonjourHosts)
+            priorityHosts.formUnion(bonjourResult.hosts)
             priorityHosts.formUnion(ssdpResult.hosts)
             priorityHosts.formUnion(arpHosts)
+            let priorityPorts = sweepPorts + [80, 9000, 60000]
             let extraOpen = await probeOpenPorts(
                 hosts: priorityHosts,
-                ports: sweepPorts + [80, 9000, 60000],
-                timeoutMs: 550
+                ports: priorityPorts,
+                timeoutMs: 650
             )
             for (ip, ports) in extraOpen {
                 openPortsByHost[ip, default: []].formUnion(ports)
+            }
+            // Never drop Bonjour-discovered or previously known TV hosts if the fast raw TCP check missed them
+            for ip in bonjourResult.hosts.union(knownHosts) where openPortsByHost[ip] == nil {
+                openPortsByHost[ip] = Set(priorityPorts)
             }
             // Also keep any SSDP hosts that advertised a LOCATION URL
             for ip in ssdpResult.locationsByHost.keys where openPortsByHost[ip] == nil {
                 openPortsByHost[ip] = []
             }
 
-            AppLog.discovery.info("Discovery candidates with open TV ports: \(openPortsByHost.count) host(s) (sweep=\(subnetOpenPorts.count), priority=\(priorityHosts.count))")
+            AppLog.discovery.info("Discovery candidates with open TV ports: \(openPortsByHost.count) host(s) (bonjour=\(bonjourResult.hosts.count), sweep=\(subnetOpenPorts.count), priority=\(priorityHosts.count), denied=\(localNetworkDenied))")
         }
 
         var results: [DiscoveredEndpoint] = []
@@ -90,7 +110,8 @@ final class DeviceDiscovery {
             }
         }
         AppLog.discovery.info("Discovery finished: found \(results.count) TV(s)")
-        return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let sorted = results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return ScanResult(endpoints: sorted, localNetworkDenied: localNetworkDenied && sorted.isEmpty)
     }
 
     /// Probes ONLY the protocols whose ports actually answered on `host`.
@@ -402,7 +423,22 @@ final class DeviceDiscovery {
                 hosts.insert("\(prefix).\(hostNum)")
             }
         }
-        return await probeOpenPorts(hosts: hosts, ports: sweepPorts, timeoutMs: 450)
+        let allHosts = hosts
+        #if os(iOS)
+        // Split across 2 gentle workers on iOS Wi-Fi so the full /24 sweep completes quickly without TX queue drops
+        let mid = sweepPorts.count / 2
+        let firstHalf = Array(sweepPorts[..<mid])
+        let secondHalf = Array(sweepPorts[mid...])
+        async let part1 = probeOpenPorts(hosts: allHosts, ports: firstHalf, timeoutMs: 550)
+        async let part2 = probeOpenPorts(hosts: allHosts, ports: secondHalf, timeoutMs: 550)
+        var merged = await part1
+        for (ip, ports) in await part2 {
+            merged[ip, default: []].formUnion(ports)
+        }
+        return merged
+        #else
+        return await probeOpenPorts(hosts: allHosts, ports: sweepPorts, timeoutMs: 450)
+        #endif
     }
 
     /// Checks `(host, port)` pairs using batched non-blocking TCP sockets + `poll()`, returning
@@ -420,7 +456,11 @@ final class DeviceDiscovery {
                 _ = setrlimit(RLIMIT_NOFILE, &lim)
             }
             let effectiveLimit = (getrlimit(RLIMIT_NOFILE, &lim) == 0) ? Int(lim.rlim_cur) : 256
+            #if os(iOS)
+            let batchSize = min(128, max(32, effectiveLimit / 4))
+            #else
             let batchSize = effectiveLimit >= 512 ? 254 : 96
+            #endif
 
             let sortedHosts = hosts.sorted()
             var targets: [(ip: String, port: UInt16)] = []
@@ -443,9 +483,12 @@ final class DeviceDiscovery {
                 pfds.reserveCapacity(batch.count)
                 meta.reserveCapacity(batch.count)
 
+                var launchedInBatch = 0
                 for (ip, port) in batch {
                     let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
                     guard fd >= 0 else { continue }
+                    var noSigPipe: Int32 = 1
+                    _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
                     let flags = fcntl(fd, F_GETFL, 0)
                     _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
 
@@ -469,6 +512,13 @@ final class DeviceDiscovery {
                     } else {
                         close(fd)
                     }
+
+                    #if os(iOS)
+                    launchedInBatch += 1
+                    if launchedInBatch % 32 == 0 {
+                        usleep(1500)
+                    }
+                    #endif
                 }
 
                 if !pfds.isEmpty {
@@ -479,7 +529,14 @@ final class DeviceDiscovery {
                         if nowMs >= deadlineMs { break }
                         let waitMs = Int32(min(100, deadlineMs - nowMs))
                         let ready = poll(&pfds, nfds_t(pfds.count), waitMs)
-                        if ready <= 0 { break }
+                        if ready < 0 {
+                            if errno == EINTR { continue }
+                            break
+                        }
+                        if ready == 0 {
+                            // Wait slice elapsed without events; keep polling until overall deadlineMs
+                            continue
+                        }
                         for i in 0..<pfds.count {
                             let rev = pfds[i].revents
                             if pfds[i].fd >= 0 && rev != 0 {
@@ -648,87 +705,139 @@ final class DeviceDiscovery {
         }.value
     }
 
-    /// Uses NetServiceBrowser for Apple TV, Fire TV, Android/Google TV, and Vizio Bonjour services.
-    private static func browseBonjourHosts(timeoutSeconds: TimeInterval) async -> Set<String> {
+    /// Uses Network.framework's `NWBrowser` + IPv4 endpoint resolution for Apple TV, Samsung,
+    /// Fire TV, Android/Google TV, and Vizio Bonjour services, and detects iOS Local Network denials.
+    private static func browseBonjourHosts(timeoutSeconds: TimeInterval) async -> (hosts: Set<String>, policyDenied: Bool) {
         await withCheckedContinuation { cont in
-            let resolver = BonjourResolver(timeout: timeoutSeconds) { hosts in
-                cont.resume(returning: hosts)
+            let resolver = NWBonjourResolver(timeout: timeoutSeconds) { hosts, denied in
+                cont.resume(returning: (hosts, denied))
             }
             resolver.start()
         }
     }
 }
 
-private final class BonjourResolver: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    private let airplayBrowser = NetServiceBrowser()
-    private let companionBrowser = NetServiceBrowser()
-    private let fireTVBrowser = NetServiceBrowser()
-    private let androidTVBrowser = NetServiceBrowser()
-    private let vizioBrowser = NetServiceBrowser()
-    private var services: [NetService] = []
+private final class NWBonjourResolver {
+    private static let serviceTypes: [String] = [
+        "_airplay._tcp",
+        "_companion-link._tcp",
+        "_raop._tcp",
+        "_amzn-wplay._tcp",
+        "_androidtvremote2._tcp",
+        "_googlecast._tcp",
+        "_viziocast._tcp",
+        "_samsungmsf._tcp",
+    ]
+
+    private let queue = DispatchQueue(label: "com.americandigitalservices.danstvremote.bonjour")
+    private var browsers: [NWBrowser] = []
+    private var resolvers: [NWConnection] = []
+    private var seenEndpoints = Set<NWEndpoint>()
     private var resolvedHosts = Set<String>()
+    private var policyDenied = false
     private let timeout: TimeInterval
-    private let completion: (Set<String>) -> Void
+    private let completion: (Set<String>, Bool) -> Void
     private var finished = false
 
-    init(timeout: TimeInterval, completion: @escaping (Set<String>) -> Void) {
+    init(timeout: TimeInterval, completion: @escaping (Set<String>, Bool) -> Void) {
         self.timeout = timeout
         self.completion = completion
     }
 
     func start() {
-        DispatchQueue.main.async {
-            self.airplayBrowser.delegate = self
-            self.companionBrowser.delegate = self
-            self.fireTVBrowser.delegate = self
-            self.androidTVBrowser.delegate = self
-            self.vizioBrowser.delegate = self
-            self.airplayBrowser.searchForServices(ofType: "_airplay._tcp.", inDomain: "local.")
-            self.companionBrowser.searchForServices(ofType: "_companion-link._tcp.", inDomain: "local.")
-            self.fireTVBrowser.searchForServices(ofType: "_amzn-wplay._tcp.", inDomain: "local.")
-            self.androidTVBrowser.searchForServices(ofType: "_androidtvremote2._tcp.", inDomain: "local.")
-            self.vizioBrowser.searchForServices(ofType: "_viziocast._tcp.", inDomain: "local.")
-            DispatchQueue.main.asyncAfter(deadline: .now() + self.timeout) {
-                self.finish()
+        queue.async {
+            self.startOnQueue()
+        }
+    }
+
+    private func startOnQueue() {
+        for type in Self.serviceTypes {
+            let params = NWParameters()
+            params.includePeerToPeer = false
+            let browser = NWBrowser(for: .bonjour(type: type, domain: "local."), using: params)
+            browser.stateUpdateHandler = { [weak self] state in
+                guard let self, !self.finished else { return }
+                if case .waiting(let err) = state {
+                    if case .dns(let dnsErr) = err, dnsErr == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) {
+                        self.policyDenied = true
+                    }
+                } else if case .failed(let err) = state {
+                    if case .dns(let dnsErr) = err, dnsErr == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) {
+                        self.policyDenied = true
+                    }
+                }
+            }
+            browser.browseResultsChangedHandler = { [weak self] results, _ in
+                guard let self, !self.finished else { return }
+                for result in results {
+                    if !self.seenEndpoints.contains(result.endpoint) {
+                        self.seenEndpoints.insert(result.endpoint)
+                        self.resolveEndpoint(result.endpoint)
+                    }
+                }
+            }
+            browsers.append(browser)
+            browser.start(queue: queue)
+        }
+
+        queue.asyncAfter(deadline: .now() + timeout) {
+            self.finish()
+        }
+    }
+
+    private func resolveEndpoint(_ endpoint: NWEndpoint) {
+        let params = NWParameters.udp
+        if let ipOptions = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+            ipOptions.version = .v4
+        }
+        let conn = NWConnection(to: endpoint, using: params)
+        resolvers.append(conn)
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            guard let self, !self.finished else {
+                conn?.cancel()
+                return
+            }
+            switch state {
+            case .ready:
+                if let remote = conn?.currentPath?.remoteEndpoint,
+                   case .hostPort(let host, _) = remote,
+                   case .ipv4(let ipv4) = host {
+                    let raw = ipv4.rawValue
+                    if raw.count == 4 {
+                        var inAddr = in_addr()
+                        _ = withUnsafeMutableBytes(of: &inAddr) { dst in
+                            raw.copyBytes(to: dst)
+                        }
+                        var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                        if inet_ntop(AF_INET, &inAddr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                            let ip = String(cString: buf)
+                            if !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
+                                self.resolvedHosts.insert(ip)
+                            }
+                        }
+                    }
+                }
+                conn?.cancel()
+            case .waiting(let err):
+                if case .dns(let dnsErr) = err, dnsErr == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) {
+                    self.policyDenied = true
+                }
+            case .failed:
+                conn?.cancel()
+            default:
+                break
             }
         }
+        conn.start(queue: queue)
     }
 
     private func finish() {
         guard !finished else { return }
         finished = true
-        airplayBrowser.stop()
-        companionBrowser.stop()
-        fireTVBrowser.stop()
-        androidTVBrowser.stop()
-        vizioBrowser.stop()
-        services.forEach { $0.stop() }
-        completion(resolvedHosts)
-    }
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        service.delegate = self
-        services.append(service)
-        service.resolve(withTimeout: 2.0)
-    }
-
-    func netServiceDidResolveAddress(_ sender: NetService) {
-        guard let addresses = sender.addresses else { return }
-        for addrData in addresses {
-            addrData.withUnsafeBytes { raw in
-                guard let sa = raw.baseAddress?.assumingMemoryBound(to: sockaddr.self) else { return }
-                if sa.pointee.sa_family == UInt8(AF_INET) {
-                    let sin = raw.baseAddress!.assumingMemoryBound(to: sockaddr_in.self).pointee
-                    var addr = sin.sin_addr
-                    var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-                    if inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
-                        let ip = String(cString: buf)
-                        if !ip.hasPrefix("127.") {
-                            resolvedHosts.insert(ip)
-                        }
-                    }
-                }
-            }
-        }
+        for b in browsers { b.cancel() }
+        for c in resolvers { c.cancel() }
+        browsers.removeAll()
+        resolvers.removeAll()
+        completion(resolvedHosts, policyDenied)
     }
 }

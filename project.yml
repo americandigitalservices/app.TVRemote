@@ -44,9 +44,12 @@ targets:
         NSBonjourServices:
           - _companion-link._tcp
           - _airplay._tcp
+          - _raop._tcp
           - _amzn-wplay._tcp
           - _androidtvremote2._tcp
+          - _googlecast._tcp
           - _viziocast._tcp
+          - _samsungmsf._tcp
     entitlements:
       path: Resources/DansTVRemote.entitlements
     settings:
@@ -115,9 +118,12 @@ targets:
         NSBonjourServices:
           - _companion-link._tcp
           - _airplay._tcp
+          - _raop._tcp
           - _amzn-wplay._tcp
           - _androidtvremote2._tcp
+          - _googlecast._tcp
           - _viziocast._tcp
+          - _samsungmsf._tcp
     settings:
       base:
         PRODUCT_NAME: DansTVRemote
