@@ -436,7 +436,7 @@ final class RemoteController: ObservableObject {
                 macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.lgMac ?? stored?.sonyMac,
                 companionPaired: stored?.companion != nil,
                 airplayPaired: stored?.airplay != nil,
-                samsungTokenSaved: ep.servicePort == 8000 ? (stored?.samsungToken?.hasPrefix("hj:") == true) : (stored?.samsungToken != nil),
+                samsungTokenSaved: ep.servicePort == 8000 ? SamsungEncryptedClient.isEncryptedToken(stored?.samsungToken) : (stored?.samsungToken != nil),
                 fireTVTokenSaved: stored?.fireTVClientToken != nil,
                 lgClientKeySaved: stored?.lgClientKey != nil,
                 androidTVPaired: stored?.androidTVPaired == true,
@@ -836,7 +836,7 @@ final class RemoteController: ObservableObject {
             let stored = store.credentials(for: dev.id)
             copy.companionPaired = stored?.companion != nil
             copy.airplayPaired = stored?.airplay != nil
-            copy.samsungTokenSaved = dev.servicePort == 8000 ? (stored?.samsungToken?.hasPrefix("hj:") == true) : (stored?.samsungToken != nil)
+            copy.samsungTokenSaved = dev.servicePort == 8000 ? SamsungEncryptedClient.isEncryptedToken(stored?.samsungToken) : (stored?.samsungToken != nil)
             copy.fireTVTokenSaved = stored?.fireTVClientToken != nil
             copy.lgClientKeySaved = stored?.lgClientKey != nil
             copy.androidTVPaired = stored?.androidTVPaired == true
@@ -916,7 +916,7 @@ final class RemoteController: ObservableObject {
 
     private func connectSamsung(device: TVDevice) async {
         let stored = store.credentials(for: device.id)
-        let isLegacyHJ = device.servicePort == 8000 || (stored?.samsungToken?.hasPrefix("hj:") == true)
+        let isLegacyHJ = device.servicePort == 8000 || SamsungEncryptedClient.isEncryptedToken(stored?.samsungToken)
         if isLegacyHJ {
             guard let token = stored?.samsungToken,
                   let decoded = SamsungEncryptedClient.decodeStoredCredential(token) else {
@@ -1427,7 +1427,7 @@ final class RemoteController: ObservableObject {
            device.platform == .samsung,
            device.servicePort != 8000,
            let token = store.credentials(for: device.id)?.samsungToken,
-           !token.hasPrefix("hj:") {
+           !SamsungEncryptedClient.isEncryptedToken(token) {
             let port: UInt16 = device.servicePort > 0 ? device.servicePort : 8002
             let sam = SamsungTVClient(host: device.address, port: port)
             if (try? await sam.connect(token: token == "approved" ? nil : token, useTLS: port == 8002, timeoutSeconds: 8.0)) != nil {

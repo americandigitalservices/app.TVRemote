@@ -120,8 +120,22 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertTrue(frame.hasPrefix("5::/com.samsung.companion:"))
         XCTAssertTrue(frame.contains("\"Session_Id\":3"))
 
+        // Verify 10-round AES-128 matches CommonCrypto & 3-round key transform migrates legacy tokens
+        let transKey = try XCTUnwrap(SamsungSmartCrypto.hexToData(SamsungSmartCrypto.transKeyHex))
+        let sampleBlock = Data((0..<16).map { UInt8($0) })
+        let cc10 = try XCTUnwrap(SamsungSmartCrypto.aesCrypt(operation: 0, options: 2, key: transKey, input: sampleBlock))
+        let sw10 = try XCTUnwrap(SamsungSmartCrypto.aes128EncryptBlock(sampleBlock, key16: transKey, rounds: 10))
+        XCTAssertEqual(sw10, cc10)
+
+        let expected3 = try XCTUnwrap(SamsungSmartCrypto.applyKeyTransform(sampleBlock))
+        XCTAssertNotEqual(expected3, cc10)
+        let legacyMigrated = try XCTUnwrap(SamsungEncryptedClient.decodeStoredCredential("hj:2:\(SamsungSmartCrypto.dataToHexUpper(cc10))"))
+        XCTAssertEqual(legacyMigrated.sessionId, 2)
+        XCTAssertEqual(legacyMigrated.ctxKey, expected3)
+
         // Verify stored credential encoding/decoding & step response parsers
         let encoded = SamsungEncryptedClient.encodeStoredCredential(sessionId: 7, ctxKey: ctxKey)
+        XCTAssertTrue(encoded.hasPrefix("hj3:"))
         let decoded = try XCTUnwrap(SamsungEncryptedClient.decodeStoredCredential(encoded))
         XCTAssertEqual(decoded.sessionId, 7)
         XCTAssertEqual(decoded.ctxKey, ctxKey)
