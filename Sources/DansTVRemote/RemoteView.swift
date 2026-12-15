@@ -1295,7 +1295,7 @@ struct RemoteView: View {
                                 .controlSize(.small)
                                 .buttonStyle(.borderedProminent)
                             } else {
-                                Button(device.platform == .samsung || device.platform == .lg ? "Allow" : "Pair") {
+                                Button((device.platform == .samsung && device.servicePort != 8000) || device.platform == .lg ? "Allow" : "Pair") {
                                     showDevicePicker = false
                                     Task { await controller.startPairing(device: device) }
                                 }
@@ -1337,7 +1337,7 @@ struct RemoteView: View {
                                 }
                             case .samsung:
                                 if device.samsungTokenSaved {
-                                    Label("Authorized", systemImage: "checkmark.circle.fill")
+                                    Label(device.servicePort == 8000 ? "Paired" : "Authorized", systemImage: "checkmark.circle.fill")
                                         .font(.caption2)
                                         .foregroundColor(.green.opacity(0.9))
                                     Button("Unpair") {
@@ -1346,7 +1346,7 @@ struct RemoteView: View {
                                     .platformLinkButton(color: .red)
                                     .font(.caption2)
                                 } else {
-                                    Text("Tap Allow, then accept on TV")
+                                    Text(device.servicePort == 8000 ? "4-digit PIN pairing" : "Tap Allow, then accept on TV")
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                 }

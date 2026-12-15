@@ -34,6 +34,7 @@ enum PairingTarget: Equatable {
     case companion
     case airplay
     case samsungAllow
+    case samsungPin
     case fireTVPin
     case fireTVADB
     case lgAccept
@@ -44,7 +45,7 @@ enum PairingTarget: Equatable {
 
     var requiresPinInput: Bool {
         switch self {
-        case .companion, .airplay, .fireTVPin, .androidTVPin, .vizioPin, .sonyPin: return true
+        case .companion, .airplay, .samsungPin, .fireTVPin, .androidTVPin, .vizioPin, .sonyPin: return true
         case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB: return false
         }
     }
@@ -68,7 +69,7 @@ enum PairingTarget: Equatable {
         switch self {
         case .companion: return "appletvremote.gen4.fill"
         case .airplay: return "airplayvideo"
-        case .samsungAllow: return "tv.fill"
+        case .samsungAllow, .samsungPin: return "tv.fill"
         case .fireTVPin, .fireTVADB: return "flame.fill"
         case .lgAccept: return "sparkles.tv.fill"
         case .androidTVPin, .androidTVADB: return "display"
@@ -82,6 +83,7 @@ enum PairingTarget: Equatable {
         case .companion: return "Pair Apple TV (Remote)"
         case .airplay: return "Pair Now Playing (AirPlay)"
         case .samsungAllow: return "Allow on Samsung TV"
+        case .samsungPin: return "Pair Samsung TV (PIN)"
         case .fireTVPin: return "Pair Amazon Fire TV"
         case .fireTVADB: return "Authorize Fire TV (ADB)"
         case .lgAccept: return "Accept on LG webOS TV"
@@ -100,6 +102,8 @@ enum PairingTarget: Equatable {
             return "Enter the 4-digit AirPlay PIN shown on your Apple TV for Now Playing artwork & scrub bar."
         case .samsungAllow:
             return "Use your Samsung remote to select \"Allow\" on the TV screen. Your token will be saved automatically."
+        case .samsungPin:
+            return "Enter the 4-digit PIN displayed on your Samsung TV screen."
         case .fireTVPin:
             return "Enter the 4-digit PIN displayed on your Fire TV screen."
         case .fireTVADB:
@@ -156,6 +160,7 @@ final class RemoteController: ObservableObject {
     private var companionClient: CompanionClient?
     private var airplayClient: AirPlayMRPClient?
     private var samsungClient: SamsungTVClient?
+    private var samsungEncryptedClient: SamsungEncryptedClient?
     private var rokuClient: RokuTVClient?
     private var fireTVClient: FireTVClient?
     private var lgClient: LGTVClient?
@@ -167,6 +172,7 @@ final class RemoteController: ObservableObject {
     private var pairingCompanionClient: CompanionClient?
     private var pairingAirPlayClient: AirPlayMRPClient?
     private var pairingSamsungClient: SamsungTVClient?
+    private var pairingSamsungEncryptedClient: SamsungEncryptedClient?
     private var pairingFireTVClient: FireTVClient?
     private var pairingLGClient: LGTVClient?
     private var pairingAndroidTVClient: AndroidTVClient?
@@ -236,12 +242,14 @@ final class RemoteController: ObservableObject {
         let comp = companionClient
         let ap = airplayClient
         let sam = samsungClient
+        let samEnc = samsungEncryptedClient
         let fire = fireTVClient
         let lg = lgClient
         let andr = androidTVClient
         companionClient = nil
         airplayClient = nil
         samsungClient = nil
+        samsungEncryptedClient = nil
         rokuClient = nil
         fireTVClient = nil
         lgClient = nil
@@ -252,6 +260,7 @@ final class RemoteController: ObservableObject {
             await comp?.disconnect()
             await ap?.disconnect()
             await sam?.disconnect()
+            await samEnc?.disconnect()
             await fire?.disconnect()
             await lg?.disconnect()
             await andr?.disconnect()
@@ -426,7 +435,7 @@ final class RemoteController: ObservableObject {
                 macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.lgMac ?? stored?.sonyMac,
                 companionPaired: stored?.companion != nil,
                 airplayPaired: stored?.airplay != nil,
-                samsungTokenSaved: stored?.samsungToken != nil,
+                samsungTokenSaved: ep.servicePort == 8000 ? (stored?.samsungToken?.hasPrefix("hj:") == true) : (stored?.samsungToken != nil),
                 fireTVTokenSaved: stored?.fireTVClientToken != nil,
                 lgClientKeySaved: stored?.lgClientKey != nil,
                 androidTVPaired: stored?.androidTVPaired == true,
@@ -460,7 +469,7 @@ final class RemoteController: ObservableObject {
         } else {
             switch device.platform {
             case .appleTV: resolvedTarget = .companion
-            case .samsung: resolvedTarget = .samsungAllow
+            case .samsung: resolvedTarget = device.servicePort == 8000 ? .samsungPin : .samsungAllow
             case .roku:
                 await connect(device: device)
                 return
@@ -493,6 +502,10 @@ final class RemoteController: ObservableObject {
                 pairingAirPlayClient = client
             case .samsungAllow:
                 await pairSamsungInteractive(device: device)
+            case .samsungPin:
+                let client = SamsungEncryptedClient(host: device.address)
+                try await client.startPairing()
+                pairingSamsungEncryptedClient = client
             case .fireTVPin:
                 let client = FireTVClient(host: device.address, nativePort: device.servicePort > 0 ? device.servicePort : 8080)
                 try await client.startNativePairing()
@@ -735,6 +748,22 @@ final class RemoteController: ObservableObject {
                 statusMessage = "Paired with \(device.name)"
                 await finalizeSonyConnection(client: client, device: device)
 
+            case .samsungPin:
+                guard let client = pairingSamsungEncryptedClient else { return }
+                let (sid, ctxKey) = try await client.finishPairing(pin: pin)
+                pairingSamsungEncryptedClient = nil
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .samsung
+                stored.samsungToken = SamsungEncryptedClient.encodeStoredCredential(sessionId: sid, ctxKey: ctxKey)
+                if let mac = device.macAddress { stored.samsungMac = mac }
+                store.setCredentials(stored, for: device.id)
+                refreshDeviceFlags()
+
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                await connect(device: device)
+
             case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB:
                 break
             }
@@ -747,12 +776,14 @@ final class RemoteController: ObservableObject {
         let comp = pairingCompanionClient
         let ap = pairingAirPlayClient
         let sam = pairingSamsungClient
+        let samEnc = pairingSamsungEncryptedClient
         let fire = pairingFireTVClient
         let lg = pairingLGClient
         let andr = pairingAndroidTVClient
         pairingCompanionClient = nil
         pairingAirPlayClient = nil
         pairingSamsungClient = nil
+        pairingSamsungEncryptedClient = nil
         pairingFireTVClient = nil
         pairingLGClient = nil
         pairingAndroidTVClient = nil
@@ -762,6 +793,8 @@ final class RemoteController: ObservableObject {
             await comp?.disconnect()
             await ap?.disconnect()
             await sam?.disconnect()
+            await samEnc?.closePinPage()
+            await samEnc?.disconnect()
             await fire?.disconnect()
             await lg?.disconnect()
             await andr?.disconnect()
@@ -802,7 +835,7 @@ final class RemoteController: ObservableObject {
             let stored = store.credentials(for: dev.id)
             copy.companionPaired = stored?.companion != nil
             copy.airplayPaired = stored?.airplay != nil
-            copy.samsungTokenSaved = stored?.samsungToken != nil
+            copy.samsungTokenSaved = dev.servicePort == 8000 ? (stored?.samsungToken?.hasPrefix("hj:") == true) : (stored?.samsungToken != nil)
             copy.fireTVTokenSaved = stored?.fireTVClientToken != nil
             copy.lgClientKeySaved = stored?.lgClientKey != nil
             copy.androidTVPaired = stored?.androidTVPaired == true
@@ -882,6 +915,28 @@ final class RemoteController: ObservableObject {
 
     private func connectSamsung(device: TVDevice) async {
         let stored = store.credentials(for: device.id)
+        let isLegacyHJ = device.servicePort == 8000 || (stored?.samsungToken?.hasPrefix("hj:") == true)
+        if isLegacyHJ {
+            guard let token = stored?.samsungToken,
+                  let decoded = SamsungEncryptedClient.decodeStoredCredential(token) else {
+                await startPairing(device: device, target: .samsungPin)
+                return
+            }
+            await disconnect()
+            isConnecting = true
+            defer { isConnecting = false }
+
+            statusMessage = "Connecting to \(device.name)..."
+            let client = SamsungEncryptedClient(host: device.address)
+            do {
+                try await client.connect(sessionId: decoded.sessionId, ctxKey: decoded.ctxKey)
+                await finalizeSamsungEncryptedConnection(client: client, device: device)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            return
+        }
+
         guard let token = stored?.samsungToken else {
             await startPairing(device: device, target: .samsungAllow)
             return
@@ -908,6 +963,22 @@ final class RemoteController: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func finalizeSamsungEncryptedConnection(client: SamsungEncryptedClient, device: TVDevice) async {
+        await disconnect()
+        await client.setDisconnectHandler { [weak self] in
+            Task { @MainActor in
+                guard let self, self.connectedDevice?.id == device.id else { return }
+                self.statusMessage = "Samsung TV disconnected — tap a button to reconnect"
+            }
+        }
+        self.samsungEncryptedClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+        Task { await fetchApps() }
     }
 
     private func finalizeSamsungConnection(client: SamsungTVClient, device: TVDevice) async {
@@ -1246,12 +1317,14 @@ final class RemoteController: ObservableObject {
         await companionClient?.disconnect()
         await airplayClient?.disconnect()
         await samsungClient?.disconnect()
+        await samsungEncryptedClient?.disconnect()
         await fireTVClient?.disconnect()
         await lgClient?.disconnect()
         await androidTVClient?.disconnect()
         companionClient = nil
         airplayClient = nil
         samsungClient = nil
+        samsungEncryptedClient = nil
         rokuClient = nil
         fireTVClient = nil
         lgClient = nil
@@ -1351,11 +1424,30 @@ final class RemoteController: ObservableObject {
         }
         if let device = connectedDevice,
            device.platform == .samsung,
-           let token = store.credentials(for: device.id)?.samsungToken {
+           device.servicePort != 8000,
+           let token = store.credentials(for: device.id)?.samsungToken,
+           !token.hasPrefix("hj:") {
             let port: UInt16 = device.servicePort > 0 ? device.servicePort : 8002
             let sam = SamsungTVClient(host: device.address, port: port)
             if (try? await sam.connect(token: token == "approved" ? nil : token, useTLS: port == 8002, timeoutSeconds: 8.0)) != nil {
                 self.samsungClient = sam
+                return sam
+            }
+        }
+        return nil
+    }
+
+    private func ensureSamsungEncryptedConnected() async -> SamsungEncryptedClient? {
+        if let sam = samsungEncryptedClient, await sam.isConnected {
+            return sam
+        }
+        if let device = connectedDevice,
+           device.platform == .samsung,
+           let token = store.credentials(for: device.id)?.samsungToken,
+           let decoded = SamsungEncryptedClient.decodeStoredCredential(token) {
+            let sam = SamsungEncryptedClient(host: device.address)
+            if (try? await sam.connect(sessionId: decoded.sessionId, ctxKey: decoded.ctxKey)) != nil {
+                self.samsungEncryptedClient = sam
                 return sam
             }
         }
@@ -1481,6 +1573,23 @@ final class RemoteController: ObservableObject {
                 }
             }
             Task {
+                if device.servicePort == 8000 || samsungEncryptedClient != nil {
+                    guard let samEnc = await ensureSamsungEncryptedConnected() else {
+                        if action != "turn_on" {
+                            errorMessage = "Samsung TV disconnected."
+                        }
+                        return
+                    }
+                    do {
+                        try await samEnc.sendCommand(action)
+                        if action == "turn_off" {
+                            statusMessage = "Powering off \(device.name)..."
+                        }
+                    } catch {
+                        errorMessage = "Samsung command failed: \(error.localizedDescription)"
+                    }
+                    return
+                }
                 guard let sam = await ensureSamsungConnected() else {
                     if action != "turn_on" {
                         errorMessage = "Samsung TV disconnected."
@@ -2069,8 +2178,12 @@ final class RemoteController: ObservableObject {
                   let fetched = try? await comp.fetchApps() else { return }
             list = fetched
         case .samsung:
-            guard let sam = await ensureSamsungConnected() else { return }
-            list = await sam.fetchApps()
+            if device.servicePort == 8000 || samsungEncryptedClient != nil {
+                list = SamsungEncryptedClient.curatedLegacyApps
+            } else {
+                guard let sam = await ensureSamsungConnected() else { return }
+                list = await sam.fetchApps()
+            }
         case .roku:
             guard let roku = rokuClient else { return }
             list = await roku.fetchApps()
@@ -2125,8 +2238,13 @@ final class RemoteController: ObservableObject {
                     guard let comp = await ensureCompanionConnected() else { return }
                     try await comp.launchApp(bundleId: app.id)
                 case .samsung:
-                    guard let sam = await ensureSamsungConnected() else { return }
-                    try await sam.launchApp(appId: app.id)
+                    if device.servicePort == 8000 || samsungEncryptedClient != nil {
+                        guard let samEnc = await ensureSamsungEncryptedConnected() else { return }
+                        try await samEnc.launchApp(appId: app.id)
+                    } else {
+                        guard let sam = await ensureSamsungConnected() else { return }
+                        try await sam.launchApp(appId: app.id)
+                    }
                 case .roku:
                     guard let roku = rokuClient else { return }
                     try await roku.launchApp(appId: app.id)

@@ -69,6 +69,7 @@ struct SamsungDeviceInfo: Equatable {
     let wifiMac: String?
     let powerState: String?
     let tokenAuthSupport: Bool
+    let isLegacyEncrypted: Bool
 
     static func parseDeviceInfoJSON(_ data: Data) -> SamsungDeviceInfo? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -92,11 +93,17 @@ struct SamsungDeviceInfo: Equatable {
 
         let name = (device["name"] as? String) ?? (root["name"] as? String) ?? "Samsung TV"
         let model = (device["modelName"] as? String) ?? (device["model"] as? String) ?? "Samsung Smart TV"
-        let os = osStr.isEmpty ? "Tizen" : osStr
-        let mac = (device["wifiMac"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        let powerState = device["PowerState"] as? String
+        let modelCode = (device["model"] as? String) ?? ""
+        let msfVersion = (device["msfVersion"] as? String) ?? (root["version"] as? String) ?? ""
         let tokenAuth = (device["TokenAuthSupport"] as? String)?.lowercased() == "true"
             || (device["TokenAuthSupport"] as? Bool) == true
+        let isLegacyHJ = !tokenAuth
+            && !osStr.localizedCaseInsensitiveContains("Tizen")
+            && (modelCode.hasPrefix("14_") || modelCode.hasPrefix("15_") || msfVersion.hasPrefix("2.0."))
+        let os = osStr.isEmpty ? (isLegacyHJ ? "Orsay (SmartView)" : "Tizen") : osStr
+        let mac = (device["wifiMac"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? Self.extractMACFromUUID(rawId)
+        let powerState = device["PowerState"] as? String
 
         return SamsungDeviceInfo(
             id: rawId,
@@ -105,8 +112,27 @@ struct SamsungDeviceInfo: Equatable {
             os: os,
             wifiMac: mac,
             powerState: powerState,
-            tokenAuthSupport: tokenAuth
+            tokenAuthSupport: tokenAuth,
+            isLegacyEncrypted: isLegacyHJ
         )
+    }
+
+    /// Extracts a Wake-on-LAN MAC address from a Samsung UUID whose final 12 hex digits encode the NIC MAC.
+    private static func extractMACFromUUID(_ uuid: String) -> String? {
+        let stripped = uuid.replacingOccurrences(of: "uuid:", with: "")
+        guard let lastSegment = stripped.split(separator: "-").last, lastSegment.count == 12 else {
+            return nil
+        }
+        let hex = String(lastSegment)
+        guard hex.allSatisfy({ $0.isHexDigit }) else { return nil }
+        var pairs: [String] = []
+        var idx = hex.startIndex
+        while idx < hex.endIndex {
+            let next = hex.index(idx, offsetBy: 2)
+            pairs.append(String(hex[idx..<next]))
+            idx = next
+        }
+        return pairs.joined(separator: ":")
     }
 }
 
@@ -155,7 +181,22 @@ actor SamsungTVClient {
         do {
             let (data, resp) = try await session.data(for: req)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-            return SamsungDeviceInfo.parseDeviceInfoJSON(data)
+            guard let parsed = SamsungDeviceInfo.parseDeviceInfoJSON(data) else { return nil }
+            if !parsed.isLegacyEncrypted && !parsed.tokenAuthSupport && !parsed.os.localizedCaseInsensitiveContains("Tizen") {
+                if await SamsungEncryptedClient.probeLegacySocketIO(host: host, timeoutSeconds: min(1.0, timeoutSeconds)) {
+                    return SamsungDeviceInfo(
+                        id: parsed.id,
+                        name: parsed.name,
+                        modelName: parsed.modelName,
+                        os: "Orsay (SmartView)",
+                        wifiMac: parsed.wifiMac,
+                        powerState: parsed.powerState,
+                        tokenAuthSupport: false,
+                        isLegacyEncrypted: true
+                    )
+                }
+            }
+            return parsed
         } catch {
             return nil
         }

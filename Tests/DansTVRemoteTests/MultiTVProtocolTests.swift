@@ -60,6 +60,77 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertNil(SamsungTVClient.buildWakeOnLANPacket(macAddress: "not-a-mac"))
     }
 
+    func testSamsungLegacyHJSeriesDetectionCryptoAndCommandFraming() throws {
+        // Real 2014 Samsung UN50H6350 H-series /api/v2/ response
+        let legacyJSON = """
+        {
+          "id": "22222222-3333-4444-5555-aabbccddee02",
+          "name": "Living Room Samsung TV",
+          "version": "2.0.24",
+          "device": {
+            "type": "Samsung SmartTV",
+            "duid": "22222222-3333-4444-5555-aabbccddee02",
+            "model": "14_X14_2D",
+            "modelName": "UN50H6350",
+            "description": "Samsung TV RCR",
+            "networkType": "wired",
+            "ip": "192.168.1.65",
+            "name": "Living Room Samsung TV",
+            "id": "22222222-3333-4444-5555-aabbccddee02",
+            "msfVersion": "2.0.24"
+          },
+          "type": "Samsung SmartTV"
+        }
+        """
+        let info = try XCTUnwrap(SamsungDeviceInfo.parseDeviceInfoJSON(Data(legacyJSON.utf8)))
+        XCTAssertTrue(info.isLegacyEncrypted)
+        XCTAssertFalse(info.tokenAuthSupport)
+        XCTAssertEqual(info.modelName, "UN50H6350")
+        XCTAssertEqual(info.os, "Orsay (SmartView)")
+        XCTAssertEqual(info.wifiMac, "aa:bb:cc:dd:ee:02")
+
+        // Verify ServerHello structure & length
+        let hello = try XCTUnwrap(SamsungSmartCrypto.generateServerHello(userId: "654321", pin: "1234"))
+        XCTAssertEqual(hello.aesKey.count, 16)
+        XCTAssertEqual(hello.dataHash.count, 20)
+        // 7-byte header + 4-byte payloadLen + 4-byte userIdLen + 6-byte userId + 128-byte swapped + 5-byte trailer = 154 bytes
+        XCTAssertEqual(hello.serverHello.count, 154)
+        XCTAssertEqual(Data(hello.serverHello.prefix(2)), Data([0x01, 0x02]))
+
+        // Verify Ack generation & verification
+        let skPrime = SamsungSmartCrypto.sha1(Data("test-session".utf8))
+        let serverAck = SamsungSmartCrypto.generateServerAcknowledge(skPrime: skPrime)
+        XCTAssertTrue(serverAck.hasPrefix("0103000000000000000014"))
+        XCTAssertTrue(serverAck.hasSuffix("0000000000"))
+
+        var clientAckSeed = skPrime
+        clientAckSeed.append(0x02)
+        let validClientAck = "0104000000000000000014" + SamsungSmartCrypto.dataToHexUpper(SamsungSmartCrypto.sha1(clientAckSeed)) + "0000000000"
+        XCTAssertTrue(SamsungSmartCrypto.verifyClientAcknowledge(validClientAck, skPrime: skPrime))
+        XCTAssertFalse(SamsungSmartCrypto.verifyClientAcknowledge(serverAck, skPrime: skPrime))
+
+        // Verify Socket.IO encrypted command frame round-trips cleanly
+        let ctxKey = Data((0..<16).map { UInt8($0 + 1) })
+        let frame = try XCTUnwrap(SamsungSmartCrypto.buildEncryptedCommandFrame(keyCommand: "KEY_VOLUP", sessionId: 3, ctxKey: ctxKey))
+        XCTAssertTrue(frame.hasPrefix("5::/com.samsung.companion:"))
+        XCTAssertTrue(frame.contains("\"Session_Id\":3"))
+
+        // Verify stored credential encoding/decoding & step response parsers
+        let encoded = SamsungEncryptedClient.encodeStoredCredential(sessionId: 7, ctxKey: ctxKey)
+        let decoded = try XCTUnwrap(SamsungEncryptedClient.decodeStoredCredential(encoded))
+        XCTAssertEqual(decoded.sessionId, 7)
+        XCTAssertEqual(decoded.ctxKey, ctxKey)
+        XCTAssertNil(SamsungEncryptedClient.decodeStoredCredential("approved"))
+
+        let step1 = try XCTUnwrap(SamsungEncryptedClient.parseStep1Response("{\"auth_data\":\"{\\\"request_id\\\":\\\"0\\\",\\\"GeneratorClientHello\\\":\\\"0102ABCDEF\\\"}\"}"))
+        XCTAssertEqual(step1.requestId, "0")
+        XCTAssertEqual(step1.clientHelloHex, "0102ABCDEF")
+
+        let step2 = try XCTUnwrap(SamsungEncryptedClient.parseStep2Response("{\"auth_data\":\"{\\\"ClientAckMsg\\\":\\\"0104FEED\\\",\\\"session_id\\\":2}\"}"))
+        XCTAssertEqual(step2.clientAckHex, "0104FEED")
+        XCTAssertEqual(step2.sessionId, 2)
+    }
+
     // MARK: - Roku ECP
 
     func testRokuXMLParsingAndLiteralEncoding() throws {

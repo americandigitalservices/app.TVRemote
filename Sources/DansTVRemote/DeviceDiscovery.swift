@@ -206,7 +206,7 @@ final class DeviceDiscovery {
             deviceId: info.id,
             companionPort: 0,
             airplayPort: 0,
-            servicePort: info.tokenAuthSupport ? 8002 : 8001,
+            servicePort: info.isLegacyEncrypted ? 8000 : (info.tokenAuthSupport ? 8002 : 8001),
             macAddress: info.wifiMac,
             adbAvailable: false
         )
