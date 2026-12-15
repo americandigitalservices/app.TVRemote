@@ -34,89 +34,267 @@ struct AndroidTVDeviceInfo: Equatable {
     let adbAvailable: Bool
 }
 
-// MARK: - mTLS Client Identity & X.509 RSA Extractor
+// MARK: - Minimal ASN.1 DER Builder for Pure-Swift Self-Signed X.509 Certificates (macOS + iOS)
+
+private enum DER {
+    static func length(_ len: Int) -> Data {
+        if len < 0x80 {
+            return Data([UInt8(len)])
+        }
+        var bytes: [UInt8] = []
+        var remaining = len
+        while remaining > 0 {
+            bytes.insert(UInt8(remaining & 0xFF), at: 0)
+            remaining >>= 8
+        }
+        return Data([UInt8(0x80 | bytes.count)] + bytes)
+    }
+
+    static func tlv(_ tag: UInt8, _ value: Data) -> Data {
+        var out = Data([tag])
+        out.append(length(value.count))
+        out.append(value)
+        return out
+    }
+
+    static func sequence(_ parts: [Data]) -> Data {
+        var body = Data()
+        for p in parts { body.append(p) }
+        return tlv(0x30, body)
+    }
+
+    static func set(_ parts: [Data]) -> Data {
+        var body = Data()
+        for p in parts { body.append(p) }
+        return tlv(0x31, body)
+    }
+
+    static func integer(_ rawBigEndian: Data) -> Data {
+        var bytes = [UInt8](rawBigEndian)
+        while bytes.count > 1 && bytes[0] == 0 {
+            bytes.removeFirst()
+        }
+        if bytes.isEmpty { bytes = [0] }
+        if (bytes[0] & 0x80) != 0 {
+            bytes.insert(0x00, at: 0)
+        }
+        return tlv(0x02, Data(bytes))
+    }
+
+    static func integer(_ value: Int) -> Data {
+        var bytes: [UInt8] = []
+        var v = value
+        repeat {
+            bytes.insert(UInt8(v & 0xFF), at: 0)
+            v >>= 8
+        } while v > 0
+        return integer(Data(bytes))
+    }
+
+    static func bitString(_ data: Data) -> Data {
+        var body = Data([0x00]) // 0 unused bits
+        body.append(data)
+        return tlv(0x03, body)
+    }
+
+    static func oid(_ encodedBytes: [UInt8]) -> Data {
+        tlv(0x06, Data(encodedBytes))
+    }
+
+    static func null() -> Data {
+        Data([0x05, 0x00])
+    }
+
+    static func utf8String(_ s: String) -> Data {
+        tlv(0x0C, Data(s.utf8))
+    }
+
+    static func utcTime(_ date: Date) -> Data {
+        let fmt = DateFormatter()
+        fmt.calendar = Calendar(identifier: .gregorian)
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = TimeZone(secondsFromGMT: 0)
+        fmt.dateFormat = "yyMMddHHmmss'Z'"
+        return tlv(0x17, Data(fmt.string(from: date).utf8))
+    }
+
+    static func explicitTag(_ tagNumber: UInt8, _ inner: Data) -> Data {
+        tlv(0xA0 | tagNumber, inner)
+    }
+}
+
+// MARK: - mTLS Client Identity & X.509 RSA Extractor (100% Pure Swift, Works on macOS + iOS)
 
 final class AndroidTVIdentity {
-    let secIdentity: SecIdentity
+    let secIdentity: SecIdentity?
     let clientCertDER: Data
     let clientModulus: Data
     let clientExponent: Data
 
-    private init(secIdentity: SecIdentity, clientCertDER: Data, modulus: Data, exponent: Data) {
+    private static let keychainLabel = "com.americandigitalservices.DansTVRemote.androidtv"
+
+    private init(secIdentity: SecIdentity?, clientCertDER: Data, modulus: Data, exponent: Data) {
         self.secIdentity = secIdentity
         self.clientCertDER = clientCertDER
         self.clientModulus = modulus
         self.clientExponent = exponent
     }
 
+    /// Loads or creates a 2048-bit RSA self-signed X.509 client identity.
+    /// - When `directory` is nil (production): stores key + cert in Keychain so macOS/iOS automatically
+    ///   synthesizes a `SecIdentity` for Network.framework mTLS.
+    /// - When `directory` is provided (unit tests): persists DER files with `0600` permissions without touching Keychain.
     static func loadOrCreate(directory: URL? = nil) throws -> AndroidTVIdentity {
-        let base = directory ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/apple-tv-remote", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        let p12URL = base.appendingPathComponent("androidtv_client.p12")
-        let pass = "danstvremote"
+        if let directory {
+            return try loadOrCreateFileBacked(directory: directory)
+        }
+        return try loadOrCreateKeychainBacked()
+    }
 
-        if !FileManager.default.fileExists(atPath: p12URL.path) {
-            let keyURL = base.appendingPathComponent("androidtv_tmp.key")
-            let certURL = base.appendingPathComponent("androidtv_tmp.crt")
-            defer {
-                try? FileManager.default.removeItem(at: keyURL)
-                try? FileManager.default.removeItem(at: certURL)
+    private static func loadOrCreateKeychainBacked() throws -> AndroidTVIdentity {
+        // 1. Check if our Keychain SecIdentity already exists
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecAttrLabel as String: keychainLabel,
+            kSecReturnRef as String: true,
+        ]
+        var ref: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &ref) == errSecSuccess, let item = ref {
+            let secId = item as! SecIdentity
+            var certRef: SecCertificate?
+            SecIdentityCopyCertificate(secId, &certRef)
+            if let cert = certRef {
+                let certDER = SecCertificateCopyData(cert) as Data
+                if let (mod, exp) = extractRSAModulusAndExponent(fromX509CertDER: certDER) {
+                    return AndroidTVIdentity(secIdentity: secId, clientCertDER: certDER, modulus: mod, exponent: exp)
+                }
             }
-            try runOpenSSL([
-                "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-                "-keyout", keyURL.path,
-                "-out", certURL.path,
-                "-days", "3650",
-                "-subj", "/CN=DansTVRemote",
-            ])
-            try runOpenSSL([
-                "pkcs12", "-export",
-                "-out", p12URL.path,
-                "-inkey", keyURL.path,
-                "-in", certURL.path,
-                "-passout", "pass:\(pass)",
-            ])
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p12URL.path)
         }
 
-        let p12Data = try Data(contentsOf: p12URL)
-        var items: CFArray?
-        let status = SecPKCS12Import(
-            p12Data as CFData,
-            [kSecImportExportPassphrase as String: pass] as CFDictionary,
-            &items
-        )
-        guard status == errSecSuccess,
-              let arr = items as? [[String: Any]],
-              let first = arr.first,
-              let identityObj = first[kSecImportItemIdentity as String] else {
-            throw AndroidTVError.certificateSetupFailed("SecPKCS12Import failed (\(status))")
+        // 2. Generate a fresh 2048-bit RSA keypair + self-signed X.509 cert in pure Swift
+        let (privKey, certDER) = try generateSelfSignedRSAKeyAndCert()
+        guard let certRef = SecCertificateCreateWithData(nil, certDER as CFData) else {
+            throw AndroidTVError.certificateSetupFailed("Generated DER certificate was rejected by Security.framework")
         }
-        let secId = identityObj as! SecIdentity
-        var certRef: SecCertificate?
-        SecIdentityCopyCertificate(secId, &certRef)
-        guard let cert = certRef else {
-            throw AndroidTVError.certificateSetupFailed("Missing certificate in identity")
+
+        // Clean any stale partial items before inserting the fresh pair
+        SecItemDelete([kSecClass as String: kSecClassKey, kSecAttrLabel as String: keychainLabel] as CFDictionary)
+        SecItemDelete([kSecClass as String: kSecClassCertificate, kSecAttrLabel as String: keychainLabel] as CFDictionary)
+
+        let addKeyStatus = SecItemAdd([
+            kSecClass as String: kSecClassKey,
+            kSecValueRef as String: privKey,
+            kSecAttrLabel as String: keychainLabel,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ] as CFDictionary, nil)
+        guard addKeyStatus == errSecSuccess || addKeyStatus == errSecDuplicateItem else {
+            throw AndroidTVError.certificateSetupFailed("Failed to store RSA key in Keychain (\(addKeyStatus))")
         }
-        let certDER = SecCertificateCopyData(cert) as Data
+
+        let addCertStatus = SecItemAdd([
+            kSecClass as String: kSecClassCertificate,
+            kSecValueRef as String: certRef,
+            kSecAttrLabel as String: keychainLabel,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ] as CFDictionary, nil)
+        guard addCertStatus == errSecSuccess || addCertStatus == errSecDuplicateItem else {
+            throw AndroidTVError.certificateSetupFailed("Failed to store X.509 cert in Keychain (\(addCertStatus))")
+        }
+
+        var newRef: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &newRef) == errSecSuccess,
+              let finalObj = newRef else {
+            throw AndroidTVError.certificateSetupFailed("Keychain did not pair key and certificate into SecIdentity")
+        }
+        let secId = finalObj as! SecIdentity
         guard let (mod, exp) = extractRSAModulusAndExponent(fromX509CertDER: certDER) else {
             throw AndroidTVError.certificateSetupFailed("Could not extract RSA public key from client certificate")
         }
         return AndroidTVIdentity(secIdentity: secId, clientCertDER: certDER, modulus: mod, exponent: exp)
     }
 
-    private static func runOpenSSL(_ args: [String]) throws {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
-        proc.arguments = args
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-        try proc.run()
-        proc.waitUntilExit()
-        if proc.terminationStatus != 0 {
-            throw AndroidTVError.certificateSetupFailed("openssl exited with \(proc.terminationStatus)")
+    private static func loadOrCreateFileBacked(directory: URL) throws -> AndroidTVIdentity {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let keyURL = directory.appendingPathComponent("androidtv_key.der")
+        let certURL = directory.appendingPathComponent("androidtv_cert.der")
+
+        let certDER: Data
+        if let existingCert = try? Data(contentsOf: certURL),
+           SecCertificateCreateWithData(nil, existingCert as CFData) != nil {
+            certDER = existingCert
+        } else {
+            let (privKey, generatedCert) = try generateSelfSignedRSAKeyAndCert()
+            certDER = generatedCert
+            if let privDER = SecKeyCopyExternalRepresentation(privKey, nil) as Data? {
+                try privDER.write(to: keyURL, options: [.atomic])
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyURL.path)
+            }
+            try certDER.write(to: certURL, options: [.atomic])
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: certURL.path)
         }
+
+        guard let (mod, exp) = extractRSAModulusAndExponent(fromX509CertDER: certDER) else {
+            throw AndroidTVError.certificateSetupFailed("Could not extract RSA public key from certificate")
+        }
+        return AndroidTVIdentity(secIdentity: nil, clientCertDER: certDER, modulus: mod, exponent: exp)
+    }
+
+    /// Generates a 2048-bit RSA private key and a valid self-signed X.509 v3 DER certificate in pure Swift.
+    static func generateSelfSignedRSAKeyAndCert(commonName: String = "DansTVRemote") throws -> (privateKey: SecKey, certDER: Data) {
+        var keyErr: Unmanaged<CFError>?
+        guard let privKey = SecKeyCreateRandomKey([
+            kSecAttrKeyType: kSecAttrKeyTypeRSA,
+            kSecAttrKeySizeInBits: 2048,
+        ] as CFDictionary, &keyErr),
+              let pubKey = SecKeyCopyPublicKey(privKey),
+              let pubPKCS1 = SecKeyCopyExternalRepresentation(pubKey, nil) as Data? else {
+            throw AndroidTVError.certificateSetupFailed(keyErr?.takeRetainedValue().localizedDescription ?? "RSA key generation failed")
+        }
+
+        // OIDs
+        let oidSHA256WithRSA: [UInt8] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B] // 1.2.840.113549.1.1.11
+        let oidRSAEncryption: [UInt8] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01] // 1.2.840.113549.1.1.1
+        let oidCommonName: [UInt8]    = [0x55, 0x04, 0x03]                                     // 2.5.4.3
+
+        let sigAlg = DER.sequence([DER.oid(oidSHA256WithRSA), DER.null()])
+        let spkiAlg = DER.sequence([DER.oid(oidRSAEncryption), DER.null()])
+        let spki = DER.sequence([spkiAlg, DER.bitString(pubPKCS1)])
+
+        let rdn = DER.set([DER.sequence([DER.oid(oidCommonName), DER.utf8String(commonName)])])
+        let name = DER.sequence([rdn])
+
+        let now = Date()
+        let notBefore = now.addingTimeInterval(-3600)
+        let notAfter = now.addingTimeInterval(10 * 365 * 24 * 3600)
+        let validity = DER.sequence([DER.utcTime(notBefore), DER.utcTime(notAfter)])
+
+        var serialBytes = [UInt8](repeating: 0, count: 8)
+        for i in 0..<8 { serialBytes[i] = UInt8.random(in: 0...255) }
+        serialBytes[0] &= 0x7F // ensure positive serial
+        if serialBytes[0] == 0 { serialBytes[0] = 1 }
+
+        let tbsCert = DER.sequence([
+            DER.explicitTag(0, DER.integer(2)), // v3 (value 2)
+            DER.integer(Data(serialBytes)),
+            sigAlg,
+            name,     // issuer
+            validity,
+            name,     // subject (self-signed)
+            spki,
+        ])
+
+        var signErr: Unmanaged<CFError>?
+        guard let signature = SecKeyCreateSignature(
+            privKey,
+            .rsaSignatureMessagePKCS1v15SHA256,
+            tbsCert as CFData,
+            &signErr
+        ) as Data? else {
+            throw AndroidTVError.certificateSetupFailed(signErr?.takeRetainedValue().localizedDescription ?? "Cert signing failed")
+        }
+
+        let fullCert = DER.sequence([tbsCert, sigAlg, DER.bitString(signature)])
+        return (privKey, fullCert)
     }
 
     /// Extracts unsigned big-endian RSA `(modulus, exponent)` bytes from an X.509 DER certificate.
@@ -534,7 +712,10 @@ actor AndroidTVClient {
         }.value
         self.identity = id
 
-        let sock = try MutualTLSSocket(host: host, port: pairingPort, identity: id.secIdentity, label: "atv2-pair")
+        guard let secId = id.secIdentity else {
+            throw AndroidTVError.certificateSetupFailed("Missing mTLS client identity")
+        }
+        let sock = try MutualTLSSocket(host: host, port: pairingPort, identity: secId, label: "atv2-pair")
         self.pairingSocket = sock
         readBuffer.removeAll()
         sock.setHandlers(
@@ -591,7 +772,10 @@ actor AndroidTVClient {
         }.value
         self.identity = id
 
-        let sock = try MutualTLSSocket(host: host, port: remotePort, identity: id.secIdentity, label: "atv2-remote")
+        guard let secId = id.secIdentity else {
+            throw AndroidTVError.certificateSetupFailed("Missing mTLS client identity")
+        }
+        let sock = try MutualTLSSocket(host: host, port: remotePort, identity: secId, label: "atv2-remote")
         self.remoteSocket = sock
         readBuffer.removeAll()
         sock.setHandlers(

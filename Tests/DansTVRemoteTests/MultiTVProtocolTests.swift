@@ -272,8 +272,8 @@ final class MultiTVProtocolTests: XCTestCase {
 
         let (mod, exp, perms) = try await Task.detached(priority: .userInitiated) {
             let id = try AndroidTVIdentity.loadOrCreate(directory: tempDir)
-            let p12Path = tempDir.appendingPathComponent("androidtv_client.p12").path
-            let attrs = try FileManager.default.attributesOfItem(atPath: p12Path)
+            let keyPath = tempDir.appendingPathComponent("androidtv_key.der").path
+            let attrs = try FileManager.default.attributesOfItem(atPath: keyPath)
             let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
             return (id.clientModulus, id.clientExponent, perms)
         }.value
