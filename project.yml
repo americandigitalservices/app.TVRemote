@@ -34,6 +34,8 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSUIElement: true
         NSLocalNetworkUsageDescription: Dan's TV Remote needs local network access to discover and control Apple TV, Samsung, Roku, and Fire TV devices on your Wi-Fi.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSBonjourServices:
           - _companion-link._tcp
           - _airplay._tcp

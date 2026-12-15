@@ -4,7 +4,8 @@ import Darwin
 
 /// Unified LAN discovery for Apple TV (Bonjour/AirPlay), Samsung Tizen (HTTP :8001 / SSDP),
 /// Roku (SSDP / HTTP :8060), and Amazon Fire TV (Bonjour `_amzn-wplay._tcp` / HTTPS :8080 / DIAL / ADB :5555).
-/// Also scans active ARP neighbors so TVs are found even when routers filter multicast mDNS/SSDP.
+/// Combines Bonjour, SSDP, ARP neighbors, and a fast non-blocking `/24` TCP port sweep so TVs are
+/// discovered automatically even when routers filter multicast mDNS/SSDP.
 final class DeviceDiscovery {
     struct DiscoveredEndpoint: Hashable {
         let name: String
@@ -26,24 +27,31 @@ final class DeviceDiscovery {
         timeoutSeconds: TimeInterval = 2.5
     ) async -> [DiscoveredEndpoint] {
         var hostsToProbe = Set<String>(explicitHosts)
+        var ssdpLocations: [String: Set<String>] = [:]
         let isExplicit = !explicitHosts.isEmpty
+
         if !isExplicit {
             hostsToProbe.formUnion(knownHosts)
             async let bonjourTask = browseBonjourHosts(timeoutSeconds: timeoutSeconds)
             async let ssdpTask = browseSSDPHosts(timeoutSeconds: min(2.0, timeoutSeconds))
             async let arpTask = readARPNeighborIPs()
-            let (bonjourHosts, ssdpHosts, arpHosts) = await (bonjourTask, ssdpTask, arpTask)
+            async let subnetTask = sweepLocalSubnetsForTVPorts()
+            let (bonjourHosts, ssdpResult, arpHosts, subnetHosts) = await (bonjourTask, ssdpTask, arpTask, subnetTask)
             hostsToProbe.formUnion(bonjourHosts)
-            hostsToProbe.formUnion(ssdpHosts)
+            hostsToProbe.formUnion(ssdpResult.hosts)
             hostsToProbe.formUnion(arpHosts)
+            hostsToProbe.formUnion(subnetHosts)
+            ssdpLocations = ssdpResult.locationsByHost
+            AppLog.discovery.info("Discovery candidates: \(hostsToProbe.count) host(s) (bonjour=\(bonjourHosts.count), ssdp=\(ssdpResult.hosts.count), arp=\(arpHosts.count), sweep=\(subnetHosts.count))")
         }
 
         var results: [DiscoveredEndpoint] = []
         var seenDeviceIds = Set<String>()
         await withTaskGroup(of: [DiscoveredEndpoint].self) { group in
             for host in hostsToProbe {
+                let locs = ssdpLocations[host] ?? []
                 group.addTask {
-                    await probeHost(host, explicit: isExplicit)
+                    await probeHost(host, ssdpLocations: locs, explicit: isExplicit)
                 }
             }
             for await items in group {
@@ -53,23 +61,33 @@ final class DeviceDiscovery {
                 }
             }
         }
+        AppLog.discovery.info("Discovery finished: found \(results.count) TV(s)")
         return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     /// Probes a single host across Apple TV, Samsung Tizen, Roku ECP, and Amazon Fire TV concurrently.
-    private static func probeHost(_ host: String, explicit: Bool) async -> [DiscoveredEndpoint] {
-        let timeout: TimeInterval = explicit ? 2.5 : 1.4
+    private static func probeHost(
+        _ host: String,
+        ssdpLocations: Set<String>,
+        explicit: Bool
+    ) async -> [DiscoveredEndpoint] {
+        let timeout: TimeInterval = explicit ? 2.5 : 1.6
         async let appleTask = probeAppleTV(host: host, timeoutSeconds: timeout)
         async let samsungTask = probeSamsung(host: host, timeoutSeconds: timeout)
         async let rokuTask = probeRoku(host: host, timeoutSeconds: timeout)
-        async let fireTask = probeFireTV(host: host, timeoutSeconds: timeout)
 
-        let (apple, samsung, roku, fire) = await (appleTask, samsungTask, rokuTask, fireTask)
+        let (apple, samsung, roku) = await (appleTask, samsungTask, rokuTask)
         var found: [DiscoveredEndpoint] = []
         if let apple { found.append(apple) }
         if let samsung { found.append(samsung) }
         if let roku { found.append(roku) }
-        if let fire { found.append(fire) }
+
+        // Avoid misclassifying a Samsung TV's auxiliary :8080 server or an Apple TV as a Fire TV
+        if found.isEmpty {
+            if let fire = await probeFireTV(host: host, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) {
+                found.append(fire)
+            }
+        }
         return found
     }
 
@@ -140,23 +158,67 @@ final class DeviceDiscovery {
         )
     }
 
-    private static func probeFireTV(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
-        guard let info = await FireTVClient.probeDeviceInfo(host: host, timeoutSeconds: timeoutSeconds) else {
+    private static func probeFireTV(
+        host: String,
+        ssdpLocations: Set<String>,
+        timeoutSeconds: TimeInterval
+    ) async -> DiscoveredEndpoint? {
+        if let info = await FireTVClient.probeDeviceInfo(host: host, timeoutSeconds: timeoutSeconds) {
+            return DiscoveredEndpoint(
+                name: info.name,
+                host: host,
+                platform: .fireTV,
+                model: info.model,
+                os: info.os,
+                deviceId: info.id,
+                companionPort: 0,
+                airplayPort: 0,
+                servicePort: info.nativePort,
+                macAddress: nil,
+                adbAvailable: info.adbAvailable
+            )
+        }
+        // Fallback: check any SSDP DIAL description URL advertised by this host on a non-standard port
+        for loc in ssdpLocations {
+            guard let url = URL(string: loc) else { continue }
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = timeoutSeconds
+            let sess = URLSession(configuration: config)
+            defer { sess.invalidateAndCancel() }
+            if let (data, resp) = try? await sess.data(from: url),
+               let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                let text = String(decoding: data, as: UTF8.self)
+                if text.localizedCaseInsensitiveContains("Amazon") || text.localizedCaseInsensitiveContains("Fire TV") || text.localizedCaseInsensitiveContains("AFT") {
+                    let adbOpen = await ADBClient.probePort(host: host, port: 5555, timeoutSeconds: 0.7)
+                    let name = extractXMLTag("friendlyName", from: text) ?? "Fire TV"
+                    let model = extractXMLTag("modelName", from: text) ?? "Amazon Fire TV"
+                    let udn = extractXMLTag("UDN", from: text) ?? "firetv-\(host)"
+                    return DiscoveredEndpoint(
+                        name: name,
+                        host: host,
+                        platform: .fireTV,
+                        model: model,
+                        os: "Fire OS",
+                        deviceId: udn,
+                        companionPort: 0,
+                        airplayPort: 0,
+                        servicePort: 8080,
+                        macAddress: nil,
+                        adbAvailable: adbOpen
+                    )
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func extractXMLTag(_ tag: String, from xml: String) -> String? {
+        guard let startRange = xml.range(of: "<\(tag)>"),
+              let endRange = xml.range(of: "</\(tag)>", range: startRange.upperBound..<xml.endIndex) else {
             return nil
         }
-        return DiscoveredEndpoint(
-            name: info.name,
-            host: host,
-            platform: .fireTV,
-            model: info.model,
-            os: info.os,
-            deviceId: info.id,
-            companionPort: 0,
-            airplayPort: 0,
-            servicePort: info.nativePort,
-            macAddress: nil,
-            adbAvailable: info.adbAvailable
-        )
+        let val = String(xml[startRange.upperBound..<endRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return val.isEmpty ? nil : val
     }
 
     private static func prettifyAppleTVModel(_ raw: String) -> String {
@@ -167,6 +229,141 @@ final class DeviceDiscovery {
         case "AppleTV5,3": return "Apple TV HD"
         default: return raw.hasPrefix("AppleTV") ? "Apple TV (\(raw))" : raw
         }
+    }
+
+    // MARK: - Fast Local /24 Subnet TV Port Sweep (Non-blocking POSIX poll)
+
+    /// Sweeps active private IPv4 `/24` subnets for well-known TV ports (`8001`, `8060`, `8080`, `7000`, `5555`)
+    /// using batched non-blocking TCP sockets + `poll()` (~2s total). Finds Samsung, Roku, Apple TV, and Fire TV
+    /// devices even when mesh routers filter multicast mDNS/SSDP and the ARP cache is cold.
+    private static func sweepLocalSubnetsForTVPorts() async -> Set<String> {
+        await Task.detached(priority: .utility) {
+            let prefixes = localPrivateSubnetPrefixes()
+            guard !prefixes.isEmpty else { return Set<String>() }
+
+            // Raise soft FD limit (GUI apps default to 256) so we can poll a full /24 in one pass
+            var lim = rlimit()
+            if getrlimit(RLIMIT_NOFILE, &lim) == 0 && lim.rlim_cur < 1024 {
+                lim.rlim_cur = min(1024, lim.rlim_max)
+                _ = setrlimit(RLIMIT_NOFILE, &lim)
+            }
+            let effectiveLimit = (getrlimit(RLIMIT_NOFILE, &lim) == 0) ? Int(lim.rlim_cur) : 256
+            let batchSize = effectiveLimit >= 512 ? 254 : 96
+
+            let ports: [UInt16] = [8001, 8060, 8080, 7000, 5555]
+            var targets: [(ip: String, port: UInt16)] = []
+            targets.reserveCapacity(prefixes.count * 254 * ports.count)
+            for port in ports {
+                for prefix in prefixes {
+                    for hostNum in 1...254 {
+                        targets.append(("\(prefix).\(hostNum)", port))
+                    }
+                }
+            }
+
+            var aliveHosts = Set<String>()
+            var idx = 0
+            while idx < targets.count {
+                let end = min(targets.count, idx + batchSize)
+                let batch = targets[idx..<end]
+                idx = end
+
+                var pfds: [pollfd] = []
+                var meta: [String] = []
+                pfds.reserveCapacity(batch.count)
+                meta.reserveCapacity(batch.count)
+
+                for (ip, port) in batch {
+                    if aliveHosts.contains(ip) { continue }
+                    let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+                    guard fd >= 0 else { continue }
+                    let flags = fcntl(fd, F_GETFL, 0)
+                    _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+
+                    var addr = sockaddr_in()
+                    addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                    addr.sin_family = sa_family_t(AF_INET)
+                    addr.sin_port = port.bigEndian
+                    inet_pton(AF_INET, ip, &addr.sin_addr)
+
+                    let rc = withUnsafePointer(to: &addr) { ptr in
+                        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                            Darwin.connect(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                        }
+                    }
+                    if rc == 0 {
+                        aliveHosts.insert(ip)
+                        close(fd)
+                    } else if errno == EINPROGRESS {
+                        pfds.append(pollfd(fd: fd, events: Int16(POLLOUT), revents: 0))
+                        meta.append(ip)
+                    } else {
+                        close(fd)
+                    }
+                }
+
+                if !pfds.isEmpty {
+                    let deadlineMs = DispatchTime.now().uptimeNanoseconds / 1_000_000 + 450
+                    var pending = pfds.count
+                    while pending > 0 {
+                        let nowMs = DispatchTime.now().uptimeNanoseconds / 1_000_000
+                        if nowMs >= deadlineMs { break }
+                        let waitMs = Int32(min(100, deadlineMs - nowMs))
+                        let ready = poll(&pfds, nfds_t(pfds.count), waitMs)
+                        if ready <= 0 { break }
+                        for i in 0..<pfds.count {
+                            let rev = pfds[i].revents
+                            if pfds[i].fd >= 0 && rev != 0 {
+                                if (rev & Int16(POLLOUT)) != 0 {
+                                    var sockErr: Int32 = 0
+                                    var errLen = socklen_t(MemoryLayout<Int32>.size)
+                                    if getsockopt(pfds[i].fd, SOL_SOCKET, SO_ERROR, &sockErr, &errLen) == 0 && sockErr == 0 {
+                                        aliveHosts.insert(meta[i])
+                                    }
+                                }
+                                close(pfds[i].fd)
+                                pfds[i].fd = -1
+                                pending -= 1
+                            }
+                        }
+                    }
+                    for i in 0..<pfds.count where pfds[i].fd >= 0 {
+                        close(pfds[i].fd)
+                    }
+                }
+            }
+            return aliveHosts
+        }.value
+    }
+
+    /// Returns unique `/24` IPv4 prefixes (e.g. `"192.168.1"`) for active private LAN interfaces on this Mac.
+    private static func localPrivateSubnetPrefixes() -> [String] {
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return [] }
+        defer { freeifaddrs(first) }
+
+        var prefixes = Set<String>()
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = cursor {
+            let flags = Int32(current.pointee.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0 && (flags & IFF_RUNNING) != 0 && (flags & IFF_LOOPBACK) == 0
+            if isUp, let sa = current.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) {
+                let name = String(cString: current.pointee.ifa_name)
+                if name.hasPrefix("en") {
+                    var sin = sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
+                    var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                    if inet_ntop(AF_INET, &sin.sin_addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                        let ip = String(cString: buf)
+                        let parts = ip.split(separator: ".")
+                        if parts.count == 4, (ip.hasPrefix("192.168.") || ip.hasPrefix("10.") || ip.hasPrefix("172.")) {
+                            prefixes.insert("\(parts[0]).\(parts[1]).\(parts[2])")
+                        }
+                    }
+                }
+            }
+            cursor = current.pointee.ifa_next
+        }
+        return Array(prefixes)
     }
 
     /// Reads private IPv4 neighbors from the local ARP cache so TVs on mDNS/SSDP-filtered routers are found automatically.
@@ -204,10 +401,10 @@ final class DeviceDiscovery {
     }
 
     /// Sends UDP SSDP M-SEARCH probes for Roku ECP, Samsung RemoteControlReceiver, and DIAL/SSDP devices.
-    private static func browseSSDPHosts(timeoutSeconds: TimeInterval) async -> Set<String> {
+    private static func browseSSDPHosts(timeoutSeconds: TimeInterval) async -> (hosts: Set<String>, locationsByHost: [String: Set<String>]) {
         await Task.detached(priority: .utility) {
             let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-            guard fd >= 0 else { return Set<String>() }
+            guard fd >= 0 else { return (Set<String>(), [:]) }
             defer { close(fd) }
 
             var reuse: Int32 = 1
@@ -226,6 +423,7 @@ final class DeviceDiscovery {
                 "roku:ecp",
                 "urn:samsung.com:device:RemoteControlReceiver:1",
                 "urn:dial-multiscreen-org:service:dial:1",
+                "ssdp:all",
             ]
             for st in targets {
                 let req = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: \(st)\r\n\r\n"
@@ -240,6 +438,7 @@ final class DeviceDiscovery {
             }
 
             var ips = Set<String>()
+            var locs: [String: Set<String>] = [:]
             var buf = [UInt8](repeating: 0, count: 2048)
             let deadline = Date().addingTimeInterval(timeoutSeconds)
             while Date() < deadline {
@@ -257,11 +456,20 @@ final class DeviceDiscovery {
                         let ip = String(cString: strBuf)
                         if !ip.hasPrefix("127.") {
                             ips.insert(ip)
+                            let text = String(decoding: buf[0..<received], as: UTF8.self)
+                            for line in text.components(separatedBy: "\r\n") {
+                                if line.lowercased().hasPrefix("location:") {
+                                    let urlStr = line.dropFirst("location:".count).trimmingCharacters(in: .whitespaces)
+                                    if !urlStr.isEmpty {
+                                        locs[ip, default: []].insert(urlStr)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            return ips
+            return (ips, locs)
         }.value
     }
 
