@@ -72,6 +72,7 @@ final class AppIconLoader: ObservableObject {
             let diskURL = cacheURL(for: app.id)
             let localPath = Self.macSystemAppPaths[app.id]
             let mappedStoreId = Self.appleStoreBundleIDs[app.id]
+            let directIconURL = app.iconURL
             let appId = app.id
             let appName = app.name
 
@@ -85,6 +86,19 @@ final class AppIconLoader: ObservableObject {
                 if let cachedData, let img = NSImage(data: cachedData) {
                     self?.icons[appId] = img
                     return
+                }
+
+                // 1b. Direct TV-provided icon URL (e.g. Roku /query/icon/<id>)
+                if let directIconURL, let url = URL(string: directIconURL) {
+                    if let (data, resp) = try? await URLSession.shared.data(from: url),
+                       let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                       let img = NSImage(data: data) {
+                        Task.detached(priority: .utility) {
+                            try? data.write(to: diskURL, options: [.atomic])
+                        }
+                        self?.icons[appId] = img
+                        return
+                    }
                 }
 
                 // 2. Special built-in tvOS icons rendered & cached to disk
