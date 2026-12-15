@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import DansTVRemote
 
 final class MultiTVProtocolTests: XCTestCase {
@@ -223,5 +224,168 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertTrue(rokuDev.paired)
         XCTAssertTrue(rokuDev.capabilities.contains(.nowPlaying))
         XCTAssertFalse(rokuDev.capabilities.contains(.scrubbing))
+    }
+
+    // MARK: - LG webOS
+
+    func testLGWebOSSSDPRegisterPointerAndApps() throws {
+        let ssdpXML = """
+        <root>
+          <device>
+            <manufacturer>LG Electronics</manufacturer>
+            <friendlyName>[LG] webOS TV OLED65C3</friendlyName>
+            <modelName>OLED65C3PUA</modelName>
+            <UDN>uuid:lg-12345678</UDN>
+          </device>
+        </root>
+        """
+        let info = try XCTUnwrap(LGTVClient.parseSSDPDescriptionXML(ssdpXML, host: "192.168.1.70"))
+        XCTAssertEqual(info.id, "uuid:lg-12345678")
+        XCTAssertEqual(info.name, "[LG] webOS TV OLED65C3")
+        XCTAssertEqual(info.modelName, "OLED65C3PUA")
+
+        let regJSON = LGTVClient.buildRegisterPayload(clientKey: "abc123key")
+        let regObj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(regJSON.utf8)) as? [String: Any])
+        XCTAssertEqual(regObj["type"] as? String, "register")
+        let regPayload = try XCTUnwrap(regObj["payload"] as? [String: Any])
+        XCTAssertEqual(regPayload["client-key"] as? String, "abc123key")
+
+        XCTAssertEqual(LGTVClient.makePointerButtonFrame(name: "UP"), "type:button\nname:UP\n\n")
+
+        let lpPayload: [String: Any] = [
+            "launchPoints": [
+                ["id": "youtube.leanback.v4", "title": "YouTube", "icon": "http://192.168.1.70/yt.png"],
+                ["id": "netflix", "title": "Netflix", "icon": "http://192.168.1.70/nf.png"],
+            ]
+        ]
+        let apps = LGTVClient.parseLaunchPoints(lpPayload)
+        XCTAssertEqual(apps.map(\.name), ["Netflix", "YouTube"])
+        XCTAssertEqual(apps[0].iconURL, "http://192.168.1.70/nf.png")
+    }
+
+    // MARK: - Android TV / Google TV Remote v2
+
+    func testAndroidTVIdentitySecretAndProtobufFraming() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DansTVRemoteAndroidTVTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (mod, exp, perms) = try await Task.detached(priority: .userInitiated) {
+            let id = try AndroidTVIdentity.loadOrCreate(directory: tempDir)
+            let p12Path = tempDir.appendingPathComponent("androidtv_client.p12").path
+            let attrs = try FileManager.default.attributesOfItem(atPath: p12Path)
+            let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+            return (id.clientModulus, id.clientExponent, perms)
+        }.value
+
+        XCTAssertEqual(mod.count, 256)
+        XCTAssertEqual(exp, Data([0x01, 0x00, 0x01])) // 65537
+        XCTAssertEqual(perms, 0o600)
+
+        // Verify SHA-256 secret check byte matches computed first byte and rejects wrong PIN
+        let fakeNonce = Data([0x12, 0x34])
+        var hasher = CryptoKit.SHA256()
+        hasher.update(data: mod)
+        hasher.update(data: exp)
+        hasher.update(data: mod)
+        hasher.update(data: exp)
+        hasher.update(data: fakeNonce)
+        let expectedDigest = Data(hasher.finalize())
+        let validPinHex = String(format: "%02X1234", expectedDigest[0])
+
+        let secret = try AndroidTVIdentity.computePairingSecret(
+            clientModulus: mod,
+            clientExponent: exp,
+            serverModulus: mod,
+            serverExponent: exp,
+            pinHex: validPinHex
+        )
+        XCTAssertEqual(secret, expectedDigest)
+
+        let badPinHex = String(format: "%02X1234", expectedDigest[0] ^ 0xFF)
+        XCTAssertThrowsError(
+            try AndroidTVIdentity.computePairingSecret(
+                clientModulus: mod,
+                clientExponent: exp,
+                serverModulus: mod,
+                serverExponent: exp,
+                pinHex: badPinHex
+            )
+        )
+
+        // Verify varint-framed key inject protobuf
+        let framed = AndroidTVProto.frame(AndroidTVProto.remoteKeyInject(keyCode: 23, direction: 3))
+        let decoded = try XCTUnwrap(ProtoVarint.decode(from: framed))
+        XCTAssertEqual(decoded.value, decoded.rest.count)
+        let msg = ProtoReader(data: Data(decoded.rest))
+        let keyInject = try XCTUnwrap(msg.first(10)?.dataValue.map { ProtoReader(data: $0) })
+        XCTAssertEqual(keyInject.first(1)?.intValue, 23)
+        XCTAssertEqual(keyInject.first(2)?.intValue, 3)
+    }
+
+    // MARK: - Vizio SmartCast
+
+    func testVizioDeviceInfoAndKeyCodes() throws {
+        let json = """
+        {
+          "ITEMS": [
+            {
+              "VALUE": {
+                "NAME": "Family Room Vizio",
+                "MODEL_NAME": "P65Q9-J01",
+                "SERIAL_NUMBER": "LTM23456789"
+              }
+            }
+          ]
+        }
+        """
+        let info = try XCTUnwrap(VizioTVClient.parseDeviceInfoJSON(Data(json.utf8), host: "192.168.1.75", port: 7345))
+        XCTAssertEqual(info.id, "LTM23456789")
+        XCTAssertEqual(info.name, "Family Room Vizio")
+        XCTAssertEqual(info.modelName, "P65Q9-J01")
+        XCTAssertEqual(VizioTVClient.mapCommandToKeyCode("volume_up"), VizioKeyCode(codeset: 5, code: 1))
+        XCTAssertEqual(VizioTVClient.mapCommandToKeyCode("input_source"), VizioKeyCode(codeset: 7, code: 1))
+    }
+
+    // MARK: - Sony Bravia
+
+    func testSonyBraviaSystemInfoAppsAndIRCCSOAP() throws {
+        let sysJSON = """
+        {
+          "result": [
+            {
+              "product": "TV",
+              "model": "XR-65A80L",
+              "name": "Living Room Bravia",
+              "serial": "5001234",
+              "macAddr": "AC:9B:0A:11:22:33"
+            }
+          ],
+          "id": 1
+        }
+        """
+        let info = try XCTUnwrap(SonyBraviaClient.parseSystemInfoJSON(Data(sysJSON.utf8), host: "192.168.1.77"))
+        XCTAssertEqual(info.id, "5001234")
+        XCTAssertEqual(info.name, "Living Room Bravia")
+        XCTAssertEqual(info.model, "XR-65A80L")
+        XCTAssertEqual(info.macAddress, "AC:9B:0A:11:22:33")
+
+        let appsJSON = """
+        {
+          "result": [[
+            {"title": "Netflix", "uri": "com.sony.dtv.com.netflix.ninja", "icon": "http://192.168.1.77/icon/nf.png"},
+            {"title": "Apple TV", "uri": "com.sony.dtv.com.apple.atve.sony.appletv", "icon": "http://192.168.1.77/icon/atv.png"}
+          ]],
+          "id": 60
+        }
+        """
+        let apps = SonyBraviaClient.parseApplicationListJSON(Data(appsJSON.utf8))
+        XCTAssertEqual(apps.map(\.name), ["Apple TV", "Netflix"])
+        XCTAssertEqual(apps[1].iconURL, "http://192.168.1.77/icon/nf.png")
+
+        let code = try XCTUnwrap(SonyBraviaClient.irccCodes["volume_up"])
+        let soap = SonyBraviaClient.buildIRCCSOAPEnvelope(code: code)
+        XCTAssertTrue(soap.contains("<IRCCCode>\(code)</IRCCCode>"))
+        XCTAssertTrue(soap.contains("urn:schemas-sony-com:service:IRCC:1"))
     }
 }

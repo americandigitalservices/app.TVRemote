@@ -365,7 +365,7 @@ actor LGTVClient {
                 do {
                     try await ws.send(.string(str))
                 } catch {
-                    await self.failPendingRequest(id: reqId, error: error)
+                    self.failPendingRequest(id: reqId, error: error)
                 }
             }
             Task { [weak self] in
