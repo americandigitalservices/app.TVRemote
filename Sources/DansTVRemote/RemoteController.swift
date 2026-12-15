@@ -29,18 +29,48 @@ enum ScrollSpeed: String, CaseIterable, Identifiable {
 enum PairingTarget: Equatable {
     case companion
     case airplay
+    case samsungAllow
+    case fireTVPin
+    case fireTVADB
+
+    var requiresPinInput: Bool {
+        switch self {
+        case .companion, .airplay, .fireTVPin: return true
+        case .samsungAllow, .fireTVADB: return false
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .companion: return "appletvremote.gen4.fill"
+        case .airplay: return "airplayvideo"
+        case .samsungAllow: return "tv.fill"
+        case .fireTVPin, .fireTVADB: return "flame.fill"
+        }
+    }
 
     var title: String {
         switch self {
         case .companion: return "Pair Apple TV (Remote)"
         case .airplay: return "Pair Now Playing (AirPlay)"
+        case .samsungAllow: return "Allow on Samsung TV"
+        case .fireTVPin: return "Pair Amazon Fire TV"
+        case .fireTVADB: return "Authorize Fire TV (ADB)"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .companion: return "Enter the 4-digit PIN shown on your TV."
-        case .airplay: return "Enter the 4-digit AirPlay PIN shown on your TV for Now Playing artwork & scrub bar."
+        case .companion:
+            return "Enter the 4-digit PIN shown on your Apple TV."
+        case .airplay:
+            return "Enter the 4-digit AirPlay PIN shown on your Apple TV for Now Playing artwork & scrub bar."
+        case .samsungAllow:
+            return "Use your Samsung remote to select \"Allow\" on the TV screen. Your token will be saved automatically."
+        case .fireTVPin:
+            return "Enter the 4-digit PIN displayed on your Fire TV screen."
+        case .fireTVADB:
+            return "Check \"Always allow from this computer\" and select OK on your Fire TV screen."
         }
     }
 }
@@ -49,8 +79,8 @@ enum PairingTarget: Equatable {
 final class RemoteController: ObservableObject {
     @Published var isScanning = false
     @Published var isConnecting = false
-    @Published var devices: [AppleTVDevice] = []
-    @Published var connectedDevice: AppleTVDevice?
+    @Published var devices: [TVDevice] = []
+    @Published var connectedDevice: TVDevice?
     @Published var isAirPlayConnected = false
     @Published var nowPlaying: NowPlayingInfo?
     @Published var apps: [TVApp] = []
@@ -59,7 +89,7 @@ final class RemoteController: ObservableObject {
     @Published var errorMessage: String?
 
     // Pairing sheet state
-    @Published var pairingDevice: AppleTVDevice?
+    @Published var pairingDevice: TVDevice?
     @Published var pairingTarget: PairingTarget = .companion
     @Published var isPairingInProgress = false
     @Published var isSubmittingPin = false
@@ -76,10 +106,19 @@ final class RemoteController: ObservableObject {
 
     let iconLoader = AppIconLoader()
 
+    // Active platform clients
     private var companionClient: CompanionClient?
     private var airplayClient: AirPlayMRPClient?
+    private var samsungClient: SamsungTVClient?
+    private var rokuClient: RokuTVClient?
+    private var fireTVClient: FireTVClient?
+
+    // In-progress pairing clients
     private var pairingCompanionClient: CompanionClient?
     private var pairingAirPlayClient: AirPlayMRPClient?
+    private var pairingSamsungClient: SamsungTVClient?
+    private var pairingFireTVClient: FireTVClient?
+
     private var nowPlayingTicker: Task<Void, Never>?
     private var isReconnectingCompanion = false
     private var isReconnectingAirPlay = false
@@ -87,7 +126,7 @@ final class RemoteController: ObservableObject {
     private var lastHidTask: Task<Void, Never>?
     private var buttonDownTimestamps: [CompanionHidCommand: UInt64] = [:]
 
-    // Continuous 60Hz touchpad streaming state
+    // Continuous 60Hz touchpad streaming state (Apple TV) & directional accumulator (other TVs)
     private var touchActive = false
     private var touchLastTranslation = CGPoint.zero
     private var touchVirtualX: Double = 500
@@ -101,9 +140,17 @@ final class RemoteController: ObservableObject {
     private var scrollPendingDY: Double = 0
     private var scrollSmoothedDX: Double = 0
     private var scrollSmoothedDY: Double = 0
+    private var multiTVScrollAccumX: Double = 0
+    private var multiTVScrollAccumY: Double = 0
+    private var multiTVDragLastStep: CGPoint = .zero
+    private var liveTextLastSent: String = ""
 
     private let store = CredentialStore()
     private let lastDeviceKey = "lastConnectedDeviceId"
+
+    var currentCapabilities: TVCapabilities {
+        connectedDevice?.capabilities ?? []
+    }
 
     init() {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
@@ -126,11 +173,18 @@ final class RemoteController: ObservableObject {
         HardwareMediaKeyInterceptor.shared.stop()
         let comp = companionClient
         let ap = airplayClient
+        let sam = samsungClient
+        let fire = fireTVClient
         companionClient = nil
         airplayClient = nil
+        samsungClient = nil
+        rokuClient = nil
+        fireTVClient = nil
         Task {
             await comp?.disconnect()
             await ap?.disconnect()
+            await sam?.disconnect()
+            await fire?.disconnect()
         }
     }
 
@@ -215,7 +269,6 @@ final class RemoteController: ObservableObject {
     private func handleSystemWake() async {
         guard let device = connectedDevice else { return }
         AppLog.app.info("System woke from sleep; verifying connection to \(device.name, privacy: .public)")
-        // Brief pause for Wi-Fi interface to re-associate after Mac wake
         try? await Task.sleep(nanoseconds: 1_200_000_000)
         guard connectedDevice?.id == device.id else { return }
         await connect(device: device)
@@ -236,50 +289,73 @@ final class RemoteController: ObservableObject {
             store.rememberHost(ep.host)
         }
 
-        var map: [String: AppleTVDevice] = explicit.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
+        var map: [String: TVDevice] = explicit.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
         for ep in found {
             let stored = store.credentials(for: ep.deviceId)
-            let dev = AppleTVDevice(
+            let defaultFireADB = stored?.fireTVUseADB ?? (ep.platform == .fireTV && ep.adbAvailable && stored?.fireTVClientToken == nil && ep.model.contains("ADB"))
+            let dev = TVDevice(
                 id: ep.deviceId,
                 name: ep.name,
                 address: ep.host,
+                platform: ep.platform,
                 model: ep.model,
                 os: ep.os,
                 companionPort: ep.companionPort,
                 airplayPort: ep.airplayPort,
+                servicePort: ep.servicePort,
+                macAddress: ep.macAddress ?? stored?.samsungMac,
                 companionPaired: stored?.companion != nil,
                 airplayPaired: stored?.airplay != nil,
+                samsungTokenSaved: stored?.samsungToken != nil,
+                fireTVTokenSaved: stored?.fireTVClientToken != nil,
+                adbAvailable: ep.adbAvailable,
+                fireTVUseADB: defaultFireADB,
                 connected: connectedDevice?.id == ep.deviceId
             )
             map[dev.id] = dev
         }
         devices = map.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         if devices.isEmpty {
-            statusMessage = trimmed.isEmpty ? "No Apple TVs found on Wi-Fi" : "Could not reach \(trimmed)"
+            statusMessage = trimmed.isEmpty ? "No TVs found on Wi-Fi" : "Could not reach \(trimmed)"
         } else {
-            statusMessage = "Found \(devices.count) Apple TV(s)"
+            statusMessage = "Found \(devices.count) TV\(devices.count == 1 ? "" : "s")"
         }
     }
 
     private func autoConnectLastDeviceIfAvailable() async {
         guard connectedDevice == nil,
               let lastId = UserDefaults.standard.string(forKey: lastDeviceKey),
-              let device = devices.first(where: { $0.id == lastId && $0.companionPaired }) else {
+              let device = devices.first(where: { $0.id == lastId && $0.paired }) else {
             return
         }
         await connect(device: device)
     }
 
-    // MARK: - Pairing & Unpairing (1-PIN Companion → AirPlay Reuse!)
+    // MARK: - Pairing & Unpairing
 
-    func startPairing(device: AppleTVDevice, target: PairingTarget = .companion) async {
+    func startPairing(device: TVDevice, target: PairingTarget? = nil) async {
         errorMessage = nil
+        let resolvedTarget: PairingTarget
+        if let target {
+            resolvedTarget = target
+        } else {
+            switch device.platform {
+            case .appleTV: resolvedTarget = .companion
+            case .samsung: resolvedTarget = .samsungAllow
+            case .roku:
+                await connect(device: device)
+                return
+            case .fireTV:
+                resolvedTarget = device.fireTVUseADB ? .fireTVADB : .fireTVPin
+            }
+        }
+
         pairingDevice = device
-        pairingTarget = target
+        pairingTarget = resolvedTarget
         isPairingInProgress = true
 
         do {
-            switch target {
+            switch resolvedTarget {
             case .companion:
                 let client = CompanionClient(host: device.address, port: device.companionPort)
                 try await client.startPairing()
@@ -288,8 +364,73 @@ final class RemoteController: ObservableObject {
                 let client = AirPlayMRPClient(host: device.address, port: device.airplayPort)
                 try await client.startPairing()
                 pairingAirPlayClient = client
+            case .samsungAllow:
+                await pairSamsungInteractive(device: device)
+            case .fireTVPin:
+                let client = FireTVClient(host: device.address, nativePort: device.servicePort > 0 ? device.servicePort : 8080)
+                try await client.startNativePairing()
+                pairingFireTVClient = client
+            case .fireTVADB:
+                await pairFireTVADBInteractive(device: device)
             }
         } catch {
+            errorMessage = error.localizedDescription
+            isPairingInProgress = false
+            pairingDevice = nil
+        }
+    }
+
+    private func pairSamsungInteractive(device: TVDevice) async {
+        let port: UInt16 = device.servicePort > 0 ? device.servicePort : 8002
+        let useTLS = (port == 8002)
+        let client = SamsungTVClient(host: device.address, port: port)
+        pairingSamsungClient = client
+
+        do {
+            let token = try await client.connect(token: nil, useTLS: useTLS, timeoutSeconds: 30.0)
+            guard pairingSamsungClient != nil else {
+                await client.disconnect()
+                return
+            }
+            pairingSamsungClient = nil
+            var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+            stored.platform = .samsung
+            stored.samsungToken = token ?? "approved"
+            if let mac = device.macAddress { stored.samsungMac = mac }
+            store.setCredentials(stored, for: device.id)
+
+            isPairingInProgress = false
+            pairingDevice = nil
+
+            await finalizeSamsungConnection(client: client, device: device)
+        } catch {
+            pairingSamsungClient = nil
+            errorMessage = error.localizedDescription
+            isPairingInProgress = false
+            pairingDevice = nil
+        }
+    }
+
+    private func pairFireTVADBInteractive(device: TVDevice) async {
+        let client = FireTVClient(host: device.address, nativePort: device.servicePort > 0 ? device.servicePort : 8080)
+        pairingFireTVClient = client
+        do {
+            try await client.connectADB()
+            guard pairingFireTVClient != nil else {
+                await client.disconnect()
+                return
+            }
+            pairingFireTVClient = nil
+            var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+            stored.platform = .fireTV
+            stored.fireTVUseADB = true
+            store.setCredentials(stored, for: device.id)
+
+            isPairingInProgress = false
+            pairingDevice = nil
+            await finalizeFireTVConnection(client: client, device: device, adbMode: true)
+        } catch {
+            pairingFireTVClient = nil
             errorMessage = error.localizedDescription
             isPairingInProgress = false
             pairingDevice = nil
@@ -309,6 +450,7 @@ final class RemoteController: ObservableObject {
                 let creds = try await client.finishPairing(pin: pin)
                 pairingCompanionClient = nil
                 var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .appleTV
                 stored.companion = creds
                 store.setCredentials(stored, for: device.id)
                 refreshDeviceFlags()
@@ -316,7 +458,6 @@ final class RemoteController: ObservableObject {
                 isPairingInProgress = false
                 pairingDevice = nil
                 statusMessage = "Paired with \(device.name)"
-                // Connect immediately — connect() automatically tries reusing Companion credentials for AirPlay!
                 await connect(device: device)
 
             case .airplay:
@@ -324,6 +465,7 @@ final class RemoteController: ObservableObject {
                 let creds = try await client.finishPairing(pin: pin)
                 pairingAirPlayClient = nil
                 var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .appleTV
                 stored.airplay = creds
                 store.setCredentials(stored, for: device.id)
                 refreshDeviceFlags()
@@ -332,6 +474,25 @@ final class RemoteController: ObservableObject {
                 pairingDevice = nil
                 statusMessage = "Paired AirPlay with \(device.name)"
                 await connect(device: device)
+
+            case .fireTVPin:
+                guard let client = pairingFireTVClient else { return }
+                let token = try await client.finishNativePairing(pin: pin)
+                pairingFireTVClient = nil
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .fireTV
+                stored.fireTVClientToken = token
+                stored.fireTVUseADB = false
+                store.setCredentials(stored, for: device.id)
+                refreshDeviceFlags()
+
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                await finalizeFireTVConnection(client: client, device: device, adbMode: false)
+
+            case .samsungAllow, .fireTVADB:
+                break
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -341,17 +502,23 @@ final class RemoteController: ObservableObject {
     func skipOrCancelPairing() {
         let comp = pairingCompanionClient
         let ap = pairingAirPlayClient
+        let sam = pairingSamsungClient
+        let fire = pairingFireTVClient
         pairingCompanionClient = nil
         pairingAirPlayClient = nil
+        pairingSamsungClient = nil
+        pairingFireTVClient = nil
         Task {
             await comp?.disconnect()
             await ap?.disconnect()
+            await sam?.disconnect()
+            await fire?.disconnect()
         }
         isPairingInProgress = false
         pairingDevice = nil
     }
 
-    func unpair(device: AppleTVDevice) async {
+    func unpair(device: TVDevice) async {
         if connectedDevice?.id == device.id {
             await disconnect()
         }
@@ -360,21 +527,62 @@ final class RemoteController: ObservableObject {
         statusMessage = "Unpaired \(device.name)"
     }
 
+    func toggleFireTVADBMode(for device: TVDevice) async {
+        guard device.platform == .fireTV else { return }
+        var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+        stored.platform = .fireTV
+        let nextADB = !(stored.fireTVUseADB ?? device.fireTVUseADB)
+        stored.fireTVUseADB = nextADB
+        store.setCredentials(stored, for: device.id)
+        refreshDeviceFlags()
+
+        if let updated = devices.first(where: { $0.id == device.id }) {
+            statusMessage = nextADB ? "Switched \(device.name) to ADB mode" : "Switched \(device.name) to Native PIN mode"
+            if connectedDevice?.id == device.id {
+                await connect(device: updated)
+            }
+        }
+    }
+
     private func refreshDeviceFlags() {
         devices = devices.map { dev in
             var copy = dev
             let stored = store.credentials(for: dev.id)
             copy.companionPaired = stored?.companion != nil
             copy.airplayPaired = stored?.airplay != nil
+            copy.samsungTokenSaved = stored?.samsungToken != nil
+            copy.fireTVTokenSaved = stored?.fireTVClientToken != nil
+            if let adbPref = stored?.fireTVUseADB {
+                copy.fireTVUseADB = adbPref
+            }
+            if copy.macAddress == nil, let mac = stored?.samsungMac {
+                copy.macAddress = mac
+            }
             copy.connected = connectedDevice?.id == dev.id
             return copy
+        }
+        if let activeId = connectedDevice?.id, let refreshed = devices.first(where: { $0.id == activeId }) {
+            connectedDevice = refreshed
         }
     }
 
     // MARK: - Connect / Auto-Reconnect / Disconnect
 
-    func connect(device: AppleTVDevice) async {
+    func connect(device: TVDevice) async {
         errorMessage = nil
+        switch device.platform {
+        case .appleTV:
+            await connectAppleTV(device: device)
+        case .samsung:
+            await connectSamsung(device: device)
+        case .roku:
+            await connectRoku(device: device)
+        case .fireTV:
+            await connectFireTV(device: device)
+        }
+    }
+
+    private func connectAppleTV(device: TVDevice) async {
         guard let stored = store.credentials(for: device.id),
               let compCreds = stored.companion else {
             await startPairing(device: device, target: .companion)
@@ -385,7 +593,6 @@ final class RemoteController: ObservableObject {
         isConnecting = true
         defer { isConnecting = false }
 
-        // 1. Connect Companion (primary remote control)
         statusMessage = "Connecting to \(device.name)..."
         let comp = CompanionClient(host: device.address, port: device.companionPort)
         await comp.setDisconnectHandler { [weak self] in
@@ -405,22 +612,140 @@ final class RemoteController: ObservableObject {
             return
         }
 
-        // Fetch apps + icons in background
         Task { await fetchApps() }
-
-        // 2. Connect AirPlay/MRP — try explicit AirPlay creds OR reuse Companion creds (1-PIN!)
         await connectAirPlay(device: device, stored: stored, fallbackCompCreds: compCreds)
+    }
+
+    private func connectSamsung(device: TVDevice) async {
+        let stored = store.credentials(for: device.id)
+        guard let token = stored?.samsungToken else {
+            await startPairing(device: device, target: .samsungAllow)
+            return
+        }
+
+        await disconnect()
+        isConnecting = true
+        defer { isConnecting = false }
+
+        statusMessage = "Connecting to \(device.name)..."
+        let port: UInt16 = device.servicePort > 0 ? device.servicePort : 8002
+        let useTLS = (port == 8002)
+        let client = SamsungTVClient(host: device.address, port: port)
+        do {
+            let newToken = try await client.connect(token: token == "approved" ? nil : token, useTLS: useTLS, timeoutSeconds: 15.0)
+            if let newToken, !newToken.isEmpty {
+                var updated = stored ?? StoredDeviceCredentials()
+                updated.platform = .samsung
+                updated.samsungToken = newToken
+                if let mac = device.macAddress { updated.samsungMac = mac }
+                store.setCredentials(updated, for: device.id)
+            }
+            await finalizeSamsungConnection(client: client, device: device)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func finalizeSamsungConnection(client: SamsungTVClient, device: TVDevice) async {
+        await disconnect()
+        await client.setTokenUpdatedHandler { [weak self] newTok in
+            Task { @MainActor in
+                guard let self else { return }
+                var updated = self.store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                updated.platform = .samsung
+                updated.samsungToken = newTok
+                self.store.setCredentials(updated, for: device.id)
+                self.refreshDeviceFlags()
+            }
+        }
+        await client.setDisconnectHandler { [weak self] in
+            Task { @MainActor in
+                guard let self, self.connectedDevice?.id == device.id else { return }
+                self.statusMessage = "Samsung TV disconnected — tap a button to reconnect"
+            }
+        }
+        self.samsungClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+        Task { await fetchApps() }
+    }
+
+    private func connectRoku(device: TVDevice) async {
+        await disconnect()
+        isConnecting = true
+        defer { isConnecting = false }
+
+        let port: UInt16 = device.servicePort > 0 ? device.servicePort : 8060
+        let client = RokuTVClient(host: device.address, port: port)
+        self.rokuClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+
+        Task { await fetchApps() }
+        startRokuNowPlayingTicker()
+    }
+
+    private func connectFireTV(device: TVDevice) async {
+        let stored = store.credentials(for: device.id)
+        let useADB = stored?.fireTVUseADB ?? device.fireTVUseADB
+
+        if useADB {
+            await disconnect()
+            isConnecting = true
+            defer { isConnecting = false }
+            statusMessage = "Connecting to \(device.name) (ADB)..."
+            let client = FireTVClient(host: device.address, nativePort: device.servicePort > 0 ? device.servicePort : 8080)
+            do {
+                try await client.connectADB()
+                await finalizeFireTVConnection(client: client, device: device, adbMode: true)
+            } catch ADBError.authorizationPending {
+                await startPairing(device: device, target: .fireTVADB)
+            } catch {
+                errorMessage = "Fire TV ADB connect failed: \(error.localizedDescription)"
+            }
+            return
+        }
+
+        guard let token = stored?.fireTVClientToken else {
+            await startPairing(device: device, target: .fireTVPin)
+            return
+        }
+
+        await disconnect()
+        let client = FireTVClient(host: device.address, nativePort: device.servicePort > 0 ? device.servicePort : 8080)
+        await client.connectNative(clientToken: token)
+        await finalizeFireTVConnection(client: client, device: device, adbMode: false)
+    }
+
+    private func finalizeFireTVConnection(client: FireTVClient, device: TVDevice, adbMode: Bool) async {
+        await disconnect()
+        self.fireTVClient = client
+        var active = device
+        active.fireTVUseADB = adbMode
+        self.connectedDevice = active
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = adbMode ? "Connected to \(device.name) (ADB)" : "Connected to \(device.name)"
+        Task { await fetchApps() }
+        if adbMode {
+            startFireTVNowPlayingTicker()
+        }
     }
 
     func reconnectAirPlay() async {
         guard let device = connectedDevice,
+              device.platform == .appleTV,
               let stored = store.credentials(for: device.id),
               let compCreds = stored.companion else { return }
         await connectAirPlay(device: device, stored: stored, fallbackCompCreds: compCreds)
     }
 
     private func connectAirPlay(
-        device: AppleTVDevice,
+        device: TVDevice,
         stored: StoredDeviceCredentials,
         fallbackCompCreds: HAPCredentials
     ) async {
@@ -445,14 +770,13 @@ final class RemoteController: ObservableObject {
             try await ap.connect(credentials: apCreds)
             self.airplayClient = ap
             self.isAirPlayConnected = true
-            // Persist reused creds if AirPlay accepted Companion creds directly!
             if stored.airplay == nil {
                 var updated = stored
                 updated.airplay = fallbackCompCreds
                 store.setCredentials(updated, for: device.id)
                 refreshDeviceFlags()
             }
-            startNowPlayingTicker()
+            startAppleTVNowPlayingTicker()
             statusMessage = "Connected to \(device.name) (Remote + Now Playing)"
         } catch {
             AppLog.airplay.warning("AirPlay/MRP connect failed for \(device.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -463,6 +787,7 @@ final class RemoteController: ObservableObject {
 
     private func handleAirPlayDropped() async {
         guard let device = connectedDevice,
+              device.platform == .appleTV,
               !isReconnectingAirPlay,
               let stored = store.credentials(for: device.id),
               let compCreds = stored.companion else { return }
@@ -489,6 +814,7 @@ final class RemoteController: ObservableObject {
 
     private func handleCompanionDropped() async {
         guard let device = connectedDevice,
+              device.platform == .appleTV,
               !isReconnectingCompanion,
               let compCreds = store.credentials(for: device.id)?.companion else { return }
 
@@ -519,18 +845,24 @@ final class RemoteController: ObservableObject {
         nowPlayingTicker = nil
         await companionClient?.disconnect()
         await airplayClient?.disconnect()
+        await samsungClient?.disconnect()
+        await fireTVClient?.disconnect()
         companionClient = nil
         airplayClient = nil
+        samsungClient = nil
+        rokuClient = nil
+        fireTVClient = nil
         connectedDevice = nil
         isAirPlayConnected = false
         isKeyboardFocusedOnTV = false
         nowPlaying = nil
         apps = []
+        liveTextLastSent = ""
         refreshDeviceFlags()
         statusMessage = "Disconnected"
     }
 
-    private func startNowPlayingTicker() {
+    private func startAppleTVNowPlayingTicker() {
         nowPlayingTicker?.cancel()
         nowPlayingTicker = Task { [weak self] in
             while !Task.isCancelled {
@@ -544,6 +876,34 @@ final class RemoteController: ObservableObject {
         }
     }
 
+    private func startRokuNowPlayingTicker() {
+        nowPlayingTicker?.cancel()
+        nowPlayingTicker = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let roku = self.rokuClient else { break }
+                let snapshot = await roku.fetchNowPlaying()
+                await MainActor.run {
+                    self.nowPlaying = snapshot
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    private func startFireTVNowPlayingTicker() {
+        nowPlayingTicker?.cancel()
+        nowPlayingTicker = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let fire = self.fireTVClient else { break }
+                let snapshot = await fire.fetchNowPlaying()
+                await MainActor.run {
+                    self.nowPlaying = snapshot
+                }
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+            }
+        }
+    }
+
     // MARK: - Remote Commands & Press-and-Hold
 
     private func ensureCompanionConnected() async -> CompanionClient? {
@@ -551,6 +911,7 @@ final class RemoteController: ObservableObject {
             return comp
         }
         if let device = connectedDevice,
+           device.platform == .appleTV,
            let compCreds = store.credentials(for: device.id)?.companion {
             let comp = CompanionClient(host: device.address, port: device.companionPort)
             await comp.setDisconnectHandler { [weak self] in
@@ -564,7 +925,53 @@ final class RemoteController: ObservableObject {
         return nil
     }
 
+    private func ensureSamsungConnected() async -> SamsungTVClient? {
+        if let sam = samsungClient, await sam.isConnected {
+            return sam
+        }
+        if let device = connectedDevice,
+           device.platform == .samsung,
+           let token = store.credentials(for: device.id)?.samsungToken {
+            let port: UInt16 = device.servicePort > 0 ? device.servicePort : 8002
+            let sam = SamsungTVClient(host: device.address, port: port)
+            if (try? await sam.connect(token: token == "approved" ? nil : token, useTLS: port == 8002, timeoutSeconds: 8.0)) != nil {
+                self.samsungClient = sam
+                return sam
+            }
+        }
+        return nil
+    }
+
+    private static func mapHidToCommandName(_ command: CompanionHidCommand) -> String? {
+        switch command {
+        case .up: return "up"
+        case .down: return "down"
+        case .left: return "left"
+        case .right: return "right"
+        case .select: return "select"
+        case .menu: return "menu"
+        case .home: return "home"
+        case .playPause: return "play_pause"
+        case .volumeUp: return "volume_up"
+        case .volumeDown: return "volume_down"
+        case .wake: return "turn_on"
+        case .sleep: return "turn_off"
+        default: return nil
+        }
+    }
+
     func sendButtonDown(_ command: CompanionHidCommand) {
+        guard let device = connectedDevice else { return }
+        if device.platform != .appleTV {
+            if let action = Self.mapHidToCommandName(command) {
+                if device.platform == .roku, let roku = rokuClient {
+                    Task { try? await roku.sendKeyDown(action) }
+                } else {
+                    sendCommand(action)
+                }
+            }
+            return
+        }
         let prev = lastHidTask
         lastHidTask = Task {
             _ = await prev?.value
@@ -575,6 +982,15 @@ final class RemoteController: ObservableObject {
     }
 
     func sendButtonUp(_ command: CompanionHidCommand) {
+        guard let device = connectedDevice else { return }
+        if device.platform != .appleTV {
+            if device.platform == .roku,
+               let action = Self.mapHidToCommandName(command),
+               let roku = rokuClient {
+                Task { try? await roku.sendKeyUp(action) }
+            }
+            return
+        }
         let prev = lastHidTask
         lastHidTask = Task {
             _ = await prev?.value
@@ -592,45 +1008,106 @@ final class RemoteController: ObservableObject {
 
     func sendCommand(_ action: String) {
         errorMessage = nil
-        Task {
-            guard let comp = await ensureCompanionConnected() else {
-                errorMessage = "Not connected to an Apple TV."
-                return
-            }
-            do {
-                switch action {
-                case "up": try await comp.pressButton(.up)
-                case "down": try await comp.pressButton(.down)
-                case "left": try await comp.pressButton(.left)
-                case "right": try await comp.pressButton(.right)
-                case "select": try await comp.pressButton(.select)
-                case "menu": try await comp.pressButton(.menu)
-                case "home": try await comp.pressButton(.home)
-                case "home_hold": try await comp.pressButton(.home, hold: true)
-                case "play_pause": try await comp.pressButton(.playPause)
-                case "volume_up": try await comp.pressButton(.volumeUp)
-                case "volume_down": try await comp.pressButton(.volumeDown)
-                case "turn_on":
-                    try await comp.pressButton(.wake)
-                    statusMessage = "Waking \(connectedDevice?.name ?? "Apple TV")..."
-                case "turn_off":
-                    try await comp.pressButton(.sleep)
-                    statusMessage = "Sleeping \(connectedDevice?.name ?? "Apple TV")..."
-                case "skip_forward":
-                    try await comp.sendMediaControl(.skipBy, args: ["_skpS": .double(10.0)])
-                case "skip_backward":
-                    try await comp.sendMediaControl(.skipBy, args: ["_skpS": .double(-10.0)])
-                case "next": try await comp.sendMediaControl(.nextTrack)
-                case "previous": try await comp.sendMediaControl(.previousTrack)
-                default: break
+        guard let device = connectedDevice else {
+            errorMessage = "Not connected to a TV."
+            return
+        }
+
+        switch device.platform {
+        case .appleTV:
+            Task {
+                guard let comp = await ensureCompanionConnected() else {
+                    errorMessage = "Not connected to an Apple TV."
+                    return
                 }
-            } catch {
-                errorMessage = "Command failed: \(error.localizedDescription)"
+                do {
+                    switch action {
+                    case "up": try await comp.pressButton(.up)
+                    case "down": try await comp.pressButton(.down)
+                    case "left": try await comp.pressButton(.left)
+                    case "right": try await comp.pressButton(.right)
+                    case "select": try await comp.pressButton(.select)
+                    case "menu": try await comp.pressButton(.menu)
+                    case "home": try await comp.pressButton(.home)
+                    case "home_hold": try await comp.pressButton(.home, hold: true)
+                    case "play_pause": try await comp.pressButton(.playPause)
+                    case "volume_up": try await comp.pressButton(.volumeUp)
+                    case "volume_down": try await comp.pressButton(.volumeDown)
+                    case "turn_on":
+                        try await comp.pressButton(.wake)
+                        statusMessage = "Waking \(device.name)..."
+                    case "turn_off":
+                        try await comp.pressButton(.sleep)
+                        statusMessage = "Sleeping \(device.name)..."
+                    case "skip_forward":
+                        try await comp.sendMediaControl(.skipBy, args: ["_skpS": .double(10.0)])
+                    case "skip_backward":
+                        try await comp.sendMediaControl(.skipBy, args: ["_skpS": .double(-10.0)])
+                    case "next": try await comp.sendMediaControl(.nextTrack)
+                    case "previous": try await comp.sendMediaControl(.previousTrack)
+                    default: break
+                    }
+                } catch {
+                    errorMessage = "Command failed: \(error.localizedDescription)"
+                }
+            }
+
+        case .samsung:
+            if action == "turn_on" {
+                if let mac = device.macAddress ?? store.credentials(for: device.id)?.samsungMac {
+                    SamsungTVClient.sendWakeOnLAN(macAddress: mac, host: device.address)
+                    statusMessage = "Sent Wake-on-LAN to \(device.name)"
+                }
+            }
+            Task {
+                guard let sam = await ensureSamsungConnected() else {
+                    if action != "turn_on" {
+                        errorMessage = "Samsung TV disconnected."
+                    }
+                    return
+                }
+                do {
+                    try await sam.sendCommand(action)
+                    if action == "turn_off" {
+                        statusMessage = "Powering off \(device.name)..."
+                    }
+                } catch {
+                    errorMessage = "Samsung command failed: \(error.localizedDescription)"
+                }
+            }
+
+        case .roku:
+            Task {
+                guard let roku = rokuClient else { return }
+                do {
+                    try await roku.sendCommand(action)
+                    if action == "turn_on" { statusMessage = "Waking \(device.name)..." }
+                    if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                } catch {
+                    errorMessage = "Roku command failed: \(error.localizedDescription)"
+                }
+            }
+
+        case .fireTV:
+            Task {
+                guard let fire = fireTVClient else { return }
+                do {
+                    try await fire.sendCommand(action)
+                    if action == "turn_on" { statusMessage = "Waking \(device.name)..." }
+                    if action == "turn_off" { statusMessage = "Sleeping \(device.name)..." }
+                } catch {
+                    errorMessage = "Fire TV command failed: \(error.localizedDescription)"
+                }
             }
         }
     }
 
     func toggleMute() {
+        guard let device = connectedDevice else { return }
+        if device.platform != .appleTV {
+            sendCommand("mute")
+            return
+        }
         Task {
             guard let ap = airplayClient else {
                 errorMessage = "Mute requires AirPlay/Now Playing connection."
@@ -640,9 +1117,14 @@ final class RemoteController: ObservableObject {
         }
     }
 
-    // MARK: - 60Hz Continuous Touchpad Streaming + Inertia
+    // MARK: - 60Hz Continuous Touchpad Streaming + Multi-TV Swipe Fallback
 
     func touchBegan() {
+        if connectedDevice?.platform != .appleTV {
+            touchActive = true
+            multiTVDragLastStep = .zero
+            return
+        }
         touchSeqID &+= 1
         touchActive = true
         touchLastTranslation = .zero
@@ -657,6 +1139,24 @@ final class RemoteController: ObservableObject {
 
     func touchMoved(translation: CGPoint, surfaceSize: CGSize) {
         guard touchActive else { return }
+        if connectedDevice?.platform != .appleTV {
+            let dx = translation.x - multiTVDragLastStep.x
+            let dy = translation.y - multiTVDragLastStep.y
+            let threshold: CGFloat = 34
+            if abs(dy) >= threshold && abs(dy) >= abs(dx) {
+                multiTVDragLastStep = translation
+                let dir = dy > 0 ? "down" : "up"
+                activeScrollDirection = dir
+                sendCommand(dir)
+            } else if abs(dx) >= threshold {
+                multiTVDragLastStep = translation
+                let dir = dx > 0 ? "right" : "left"
+                activeScrollDirection = dir
+                sendCommand(dir)
+            }
+            return
+        }
+
         let now = ProcessInfo.processInfo.systemUptime
         guard now - touchLastSendTime >= (1.0 / 60.0) else { return }
         touchLastSendTime = now
@@ -680,6 +1180,11 @@ final class RemoteController: ObservableObject {
 
     func touchEnded(translation: CGPoint, velocity: CGPoint, surfaceSize: CGSize) {
         guard touchActive else { return }
+        if connectedDevice?.platform != .appleTV {
+            touchActive = false
+            activeScrollDirection = nil
+            return
+        }
         touchMoved(translation: translation, surfaceSize: surfaceSize)
         touchActive = false
 
@@ -697,7 +1202,6 @@ final class RemoteController: ObservableObject {
             return
         }
 
-        // Velocity-based inertia projection (8 eased steps @ 60Hz)
         let projX = max(-w * 0.85, min(w * 0.85, velocity.x * 0.075))
         let projY = max(-h * 0.85, min(h * 0.85, velocity.y * 0.075))
         let startX = touchVirtualX
@@ -723,20 +1227,51 @@ final class RemoteController: ObservableObject {
         }
     }
 
-    // MARK: - Trackpad Two-Finger Hover Scroll -> Siri Remote Touch
+    // MARK: - Trackpad Two-Finger Hover Scroll
 
     func handleClickpadScroll(_ event: NSEvent) -> Bool {
-        // Ignore macOS post-lift momentum so lifting fingers cleanly hands off to tvOS's own inertia
         if !event.momentumPhase.isEmpty {
             return true
         }
 
-        // Map to physical finger travel direction (matching thumb movement on the physical Siri Remote)
         let sign: Double = event.isDirectionInvertedFromDevice ? 1.0 : -1.0
         let dx = Double(event.scrollingDeltaX) * sign
         let dy = Double(event.scrollingDeltaY) * sign
 
-        // Non-precise (notched) mouse scroll wheel: map cleanly to discrete D-pad steps
+        // Non-Apple TVs map two-finger scroll cleanly to stepped D-pad commands
+        if connectedDevice?.platform != .appleTV {
+            if event.phase == .ended || event.phase == .cancelled {
+                multiTVScrollAccumX = 0
+                multiTVScrollAccumY = 0
+                activeScrollDirection = nil
+                return true
+            }
+            let threshold = max(14.0, 32.0 / scrollSpeed.scale)
+            multiTVScrollAccumX += dx
+            multiTVScrollAccumY += dy
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - scrollLastDiscreteTime >= 0.09 {
+                if abs(multiTVScrollAccumY) >= threshold && abs(multiTVScrollAccumY) >= abs(multiTVScrollAccumX) {
+                    let dir = multiTVScrollAccumY > 0 ? "down" : "up"
+                    multiTVScrollAccumY = 0
+                    multiTVScrollAccumX = 0
+                    scrollLastDiscreteTime = now
+                    activeScrollDirection = dir
+                    sendCommand(dir)
+                    scheduleScrollIdleEnd()
+                } else if abs(multiTVScrollAccumX) >= threshold {
+                    let dir = multiTVScrollAccumX > 0 ? "right" : "left"
+                    multiTVScrollAccumX = 0
+                    multiTVScrollAccumY = 0
+                    scrollLastDiscreteTime = now
+                    activeScrollDirection = dir
+                    sendCommand(dir)
+                    scheduleScrollIdleEnd()
+                }
+            }
+            return true
+        }
+
         if !event.hasPreciseScrollingDeltas {
             let now = ProcessInfo.processInfo.systemUptime
             guard now - scrollLastDiscreteTime >= 0.08 else { return true }
@@ -769,7 +1304,6 @@ final class RemoteController: ObservableObject {
                 scrollTouchEnded()
             }
         default:
-            // Fallback for external trackpads that emit precise deltas without phase flags
             guard dx != 0 || dy != 0 else { return true }
             if !touchActive {
                 scrollTouchBegan()
@@ -794,7 +1328,6 @@ final class RemoteController: ObservableObject {
     private func scrollTouchMoved(deltaX: Double, deltaY: Double) {
         guard touchActive else { return }
 
-        // Accumulate raw deltas between 60Hz ticks so small trackpad movements aren't dropped
         scrollPendingDX += deltaX
         scrollPendingDY += deltaY
         scrollDirty = true
@@ -803,7 +1336,6 @@ final class RemoteController: ObservableObject {
         guard now - touchLastSendTime >= (1.0 / 60.0) else { return }
         touchLastSendTime = now
 
-        // Gentle sensitivity + exponential smoothing + per-tick cap keeps scrolling controlled and smooth
         let scale = scrollSpeed.scale
         let smoothing: Double = 0.55
         let maxStep = scrollSpeed.maxStep
@@ -828,8 +1360,6 @@ final class RemoteController: ObservableObject {
         let nextX = touchVirtualX + stepX
         let nextY = touchVirtualY + stepY
 
-        // If continuously scrolling past an edge, smoothly re-center the virtual finger
-        // so long lists keep scrolling without hitting the 0...1000 boundary.
         let hitEdge = (nextX <= 12 && stepX < 0)
             || (nextX >= 988 && stepX > 0)
             || (nextY <= 12 && stepY < 0)
@@ -865,10 +1395,13 @@ final class RemoteController: ObservableObject {
         scrollIdleEndTask?.cancel()
         scrollIdleEndTask = nil
         activeScrollDirection = nil
+        multiTVScrollAccumX = 0
+        multiTVScrollAccumY = 0
         guard touchActive else { return }
         touchActive = false
 
-        // Flush any small remaining sub-frame delta gently before releasing
+        guard connectedDevice?.platform == .appleTV else { return }
+
         if scrollDirty {
             let scale = scrollSpeed.scale
             let maxStep = scrollSpeed.maxStep
@@ -897,7 +1430,7 @@ final class RemoteController: ObservableObject {
     private func scheduleScrollIdleEnd() {
         scrollIdleEndTask?.cancel()
         scrollIdleEndTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 120_000_000)
+            try? await Task.sleep(nanoseconds: 140_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 self?.scrollTouchEnded()
@@ -908,38 +1441,117 @@ final class RemoteController: ObservableObject {
     // MARK: - Live Incremental Keyboard Typing
 
     func updateLiveText(_ newText: String) {
-        Task {
-            guard let comp = await ensureCompanionConnected() else { return }
-            do {
-                try await comp.updateLiveText(newText)
-            } catch {
-                // Silent if no text field is focused on TV right now
+        guard let device = connectedDevice else { return }
+        switch device.platform {
+        case .appleTV:
+            Task {
+                guard let comp = await ensureCompanionConnected() else { return }
+                do {
+                    try await comp.updateLiveText(newText)
+                } catch {
+                    // Silent if no text field is focused on TV right now
+                }
+            }
+        case .samsung:
+            liveTextLastSent = newText
+            Task {
+                guard let sam = await ensureSamsungConnected() else { return }
+                try? await sam.sendText(newText)
+            }
+        case .roku:
+            let prev = liveTextLastSent
+            liveTextLastSent = newText
+            Task {
+                guard let roku = rokuClient else { return }
+                if newText.hasPrefix(prev) {
+                    let added = String(newText.dropFirst(prev.count))
+                    if !added.isEmpty { try? await roku.sendText(added) }
+                } else if prev.hasPrefix(newText) {
+                    let removedCount = prev.count - newText.count
+                    for _ in 0..<removedCount { try? await roku.sendBackspace() }
+                } else {
+                    for _ in 0..<prev.count { try? await roku.sendBackspace() }
+                    if !newText.isEmpty { try? await roku.sendText(newText) }
+                }
+            }
+        case .fireTV:
+            let prev = liveTextLastSent
+            liveTextLastSent = newText
+            Task {
+                guard let fire = fireTVClient else { return }
+                if newText.hasPrefix(prev) {
+                    let added = String(newText.dropFirst(prev.count))
+                    if !added.isEmpty { try? await fire.sendText(added) }
+                } else if prev.hasPrefix(newText) {
+                    let removedCount = prev.count - newText.count
+                    for _ in 0..<removedCount { try? await fire.sendBackspace() }
+                } else if !newText.isEmpty {
+                    try? await fire.sendText(newText)
+                }
             }
         }
     }
 
     func resetLiveText() {
+        liveTextLastSent = ""
         Task { await companionClient?.resetLiveText() }
     }
 
     func clearRemoteText() {
-        Task {
-            guard let comp = await ensureCompanionConnected() else { return }
-            try? await comp.sendText("", clearPrevious: true)
-            await comp.resetLiveText()
-            statusMessage = "Cleared text"
+        guard let device = connectedDevice else { return }
+        let prevLen = liveTextLastSent.count
+        liveTextLastSent = ""
+        switch device.platform {
+        case .appleTV:
+            Task {
+                guard let comp = await ensureCompanionConnected() else { return }
+                try? await comp.sendText("", clearPrevious: true)
+                await comp.resetLiveText()
+                statusMessage = "Cleared text"
+            }
+        case .samsung:
+            Task {
+                guard let sam = await ensureSamsungConnected() else { return }
+                try? await sam.sendText("")
+                statusMessage = "Cleared text"
+            }
+        case .roku:
+            Task {
+                guard let roku = rokuClient else { return }
+                for _ in 0..<max(prevLen, 1) { try? await roku.sendBackspace() }
+                statusMessage = "Cleared text"
+            }
+        case .fireTV:
+            Task {
+                guard let fire = fireTVClient else { return }
+                for _ in 0..<max(prevLen, 1) { try? await fire.sendBackspace() }
+                statusMessage = "Cleared text"
+            }
         }
     }
 
     // MARK: - Apps (with Icons & Custom Drag-to-Reorder)
 
     func fetchApps() async {
-        guard let comp = await ensureCompanionConnected(),
-              let deviceId = connectedDevice?.id else { return }
-        guard let list = try? await comp.fetchApps() else { return }
+        guard let device = connectedDevice else { return }
+        let list: [TVApp]
+        switch device.platform {
+        case .appleTV:
+            guard let comp = await ensureCompanionConnected(),
+                  let fetched = try? await comp.fetchApps() else { return }
+            list = fetched
+        case .samsung:
+            guard let sam = await ensureSamsungConnected() else { return }
+            list = await sam.fetchApps()
+        case .roku:
+            guard let roku = rokuClient else { return }
+            list = await roku.fetchApps()
+        case .fireTV:
+            guard let fire = fireTVClient else { return }
+            list = await fire.fetchApps()
+        }
 
-        // Apply saved custom ordering if any
-        if let savedOrder = store.appOrder(for: deviceId), !savedOrder.isEmpty {
+        if let savedOrder = store.appOrder(for: device.id), !savedOrder.isEmpty {
             let rank = Dictionary(uniqueKeysWithValues: savedOrder.enumerated().map { ($1, $0) })
             apps = list.sorted { a, b in
                 let ra = rank[a.id] ?? Int.max
@@ -965,10 +1577,23 @@ final class RemoteController: ObservableObject {
     }
 
     func launchApp(_ app: TVApp) {
+        guard let device = connectedDevice else { return }
         Task {
-            guard let comp = await ensureCompanionConnected() else { return }
             do {
-                try await comp.launchApp(bundleId: app.id)
+                switch device.platform {
+                case .appleTV:
+                    guard let comp = await ensureCompanionConnected() else { return }
+                    try await comp.launchApp(bundleId: app.id)
+                case .samsung:
+                    guard let sam = await ensureSamsungConnected() else { return }
+                    try await sam.launchApp(appId: app.id)
+                case .roku:
+                    guard let roku = rokuClient else { return }
+                    try await roku.launchApp(appId: app.id)
+                case .fireTV:
+                    guard let fire = fireTVClient else { return }
+                    try await fire.launchApp(packageName: app.id)
+                }
                 statusMessage = "Launched \(app.name)"
             } catch {
                 errorMessage = "Failed to launch \(app.name)"

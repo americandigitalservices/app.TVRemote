@@ -116,7 +116,12 @@ struct RemoteView: View {
                             .fill(controller.connectedDevice != nil ? Color.green : Color.orange)
                             .frame(width: 8, height: 8)
                     }
-                    Text(controller.connectedDevice?.name ?? "Select Apple TV")
+                    if let dev = controller.connectedDevice {
+                        Image(systemName: dev.platform.symbolName)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(platformTint(dev.platform))
+                    }
+                    Text(controller.connectedDevice?.name ?? "Select TV")
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
@@ -157,8 +162,11 @@ struct RemoteView: View {
                 }
 
                 Menu {
-                    Button("Wake Apple TV") { controller.sendCommand("turn_on") }
-                    Button("Sleep Apple TV") { controller.sendCommand("turn_off") }
+                    Button("Wake TV") { controller.sendCommand("turn_on") }
+                    Button("Sleep / Power Off TV") { controller.sendCommand("turn_off") }
+                    if controller.currentCapabilities.contains(.inputSource) {
+                        Button("Switch Input / Source") { controller.sendCommand("input_source") }
+                    }
                     Divider()
                     Toggle("Launch at Login", isOn: Binding(
                         get: { controller.launchAtLogin },
@@ -193,7 +201,7 @@ struct RemoteView: View {
                     Button("Keyboard Shortcuts...") {
                         showShortcutsSheet = true
                     }
-                    if let dev = controller.connectedDevice {
+                    if let dev = controller.connectedDevice, dev.platform != .roku {
                         Divider()
                         Button("Unpair \(dev.name)", role: .destructive) {
                             Task { await controller.unpair(device: dev) }
@@ -282,7 +290,7 @@ struct RemoteView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.white.opacity(0.7))
                             .lineLimit(1)
-                        Text("Select an Apple TV above")
+                        Text("Select a TV above")
                             .font(.system(size: 11))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
@@ -291,6 +299,45 @@ struct RemoteView: View {
                     Spacer()
 
                     statusBadge(text: "Offline", dotColor: .orange.opacity(0.85), muted: true)
+                }
+            } else if let dev = controller.connectedDevice, !dev.capabilities.contains(.nowPlaying) {
+                // Clean TV status card for platforms without local Now Playing telemetry (Samsung Tizen, Fire TV Native)
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(platformTint(dev.platform).opacity(0.16))
+                        .frame(width: 42, height: 42)
+                        .overlay(
+                            Image(systemName: dev.platform.symbolName)
+                                .font(.system(size: 18))
+                                .foregroundColor(platformTint(dev.platform))
+                        )
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(dev.name)
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                        Text("\(dev.model) • \(dev.os)")
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    if dev.platform == .fireTV && dev.adbAvailable && !dev.fireTVUseADB {
+                        Button("ADB") {
+                            Task { await controller.toggleFireTVADBMode(for: dev) }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.22))
+                        .clipShape(Capsule())
+                        .help("Switch to ADB mode for Now Playing & full installed app list")
+                    } else {
+                        statusBadge(text: dev.platform.shortBadge, dotColor: .green, muted: false)
+                    }
                 }
             } else if let np, isActivelyPlaying {
                 let displayTitle = title ?? appName ?? "Now Playing"
@@ -336,22 +383,28 @@ struct RemoteView: View {
                 if let total = np.totalTime, total > 0 {
                     let displayedPos = scrubbingPosition ?? Double(min(np.position ?? 0, total))
                     VStack(spacing: 2) {
-                        Slider(
-                            value: Binding(
-                                get: { displayedPos },
-                                set: { scrubbingPosition = $0 }
-                            ),
-                            in: 0...Double(total),
-                            onEditingChanged: { editing in
-                                if !editing {
-                                    if let target = scrubbingPosition {
-                                        controller.seek(to: Int(target.rounded()))
+                        if controller.currentCapabilities.contains(.scrubbing) {
+                            Slider(
+                                value: Binding(
+                                    get: { displayedPos },
+                                    set: { scrubbingPosition = $0 }
+                                ),
+                                in: 0...Double(total),
+                                onEditingChanged: { editing in
+                                    if !editing {
+                                        if let target = scrubbingPosition {
+                                            controller.seek(to: Int(target.rounded()))
+                                        }
+                                        scrubbingPosition = nil
                                     }
-                                    scrubbingPosition = nil
                                 }
-                            }
-                        )
-                        .controlSize(.mini)
+                            )
+                            .controlSize(.mini)
+                        } else {
+                            ProgressView(value: displayedPos, total: Double(total))
+                                .progressViewStyle(.linear)
+                                .tint(.white.opacity(0.75))
+                        }
                         HStack {
                             Text(formatTime(Int(displayedPos.rounded())))
                             Spacer()
@@ -383,7 +436,9 @@ struct RemoteView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.white.opacity(0.7))
                             .lineLimit(1)
-                        Text(appName ?? (controller.isAirPlayConnected ? "Apple TV is idle" : "Remote ready"))
+                        Text(appName ?? (controller.connectedDevice?.platform == .appleTV
+                            ? (controller.isAirPlayConnected ? "Apple TV is idle" : "Remote ready")
+                            : "\(controller.connectedDevice?.platform.displayName ?? "TV") is idle"))
                             .font(.system(size: 11))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
@@ -730,8 +785,14 @@ struct RemoteView: View {
     // MARK: - Skip 10s + Live Keyboard Utility Row
 
     private var remoteUtilityRow: some View {
-        HStack(spacing: 10) {
-            smallPillButton(symbol: "gobackward.10", help: "Skip Back 10s", highlighted: lastFeedback == "skip_backward") {
+        let hasInput = controller.currentCapabilities.contains(.inputSource)
+        return HStack(spacing: hasInput ? 7 : 10) {
+            smallPillButton(
+                symbol: "gobackward.10",
+                help: "Skip Back / Rewind",
+                width: hasInput ? 52 : 66,
+                highlighted: lastFeedback == "skip_backward"
+            ) {
                 controller.sendCommand("skip_backward")
                 flashFeedback("skip_backward")
             }
@@ -747,11 +808,16 @@ struct RemoteView: View {
                     controller.resetLiveText()
                 }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Image(systemName: "keyboard")
                         .font(.system(size: 13, weight: .medium))
-                    Text("Keyboard")
-                        .font(.system(size: 12, weight: .medium))
+                    if !hasInput {
+                        Text("Keyboard")
+                            .font(.system(size: 12, weight: .medium))
+                    } else {
+                        Text("Type")
+                            .font(.system(size: 11, weight: .medium))
+                    }
                     if controller.isKeyboardFocusedOnTV {
                         Circle().fill(Color.green).frame(width: 6, height: 6)
                     }
@@ -768,7 +834,24 @@ struct RemoteView: View {
             .buttonStyle(.plain)
             .help("Live Keyboard (K)")
 
-            smallPillButton(symbol: "goforward.10", help: "Skip Forward 10s", highlighted: lastFeedback == "skip_forward") {
+            if hasInput {
+                smallPillButton(
+                    symbol: "rectangle.on.rectangle",
+                    help: "Input / Source",
+                    width: 48,
+                    highlighted: lastFeedback == "input_source"
+                ) {
+                    controller.sendCommand("input_source")
+                    flashFeedback("input_source")
+                }
+            }
+
+            smallPillButton(
+                symbol: "goforward.10",
+                help: "Skip Forward / Fast Forward",
+                width: hasInput ? 52 : 66,
+                highlighted: lastFeedback == "skip_forward"
+            ) {
                 controller.sendCommand("skip_forward")
                 flashFeedback("skip_forward")
             }
@@ -778,6 +861,7 @@ struct RemoteView: View {
     private func smallPillButton(
         symbol: String,
         help: String,
+        width: CGFloat = 66,
         highlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
@@ -786,7 +870,7 @@ struct RemoteView: View {
         return Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
-                .frame(width: 66, height: 38)
+                .frame(width: width, height: 38)
                 .background(
                     highlighted
                         ? Color.white.opacity(0.24)
@@ -813,7 +897,7 @@ struct RemoteView: View {
                 .font(.system(size: 11))
                 .foregroundColor(controller.isKeyboardFocusedOnTV ? .green : .secondary)
 
-            TextField("Live type to Apple TV...", text: $textInput)
+            TextField("Live type to TV...", text: $textInput)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .focused($isTextFieldFocused)
@@ -877,7 +961,7 @@ struct RemoteView: View {
                     Image(systemName: "square.grid.2x2")
                         .font(.system(size: 24))
                         .foregroundColor(.secondary)
-                    Text(controller.connectedDevice == nil ? "Connect to an Apple TV first." : "No apps loaded.")
+                    Text(controller.connectedDevice == nil ? "Connect to a TV first." : "No apps loaded.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     if controller.connectedDevice != nil {
@@ -967,10 +1051,19 @@ struct RemoteView: View {
 
     // MARK: - Device Picker Popover
 
+    private func platformTint(_ platform: TVPlatform) -> Color {
+        switch platform {
+        case .appleTV: return .white.opacity(0.9)
+        case .samsung: return Color(red: 0.30, green: 0.62, blue: 1.0)
+        case .roku: return Color(red: 0.68, green: 0.42, blue: 1.0)
+        case .fireTV: return Color(red: 1.0, green: 0.56, blue: 0.18)
+        }
+    }
+
     private var devicePickerPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Nearby Apple TVs")
+                Text("Nearby TVs")
                     .font(.headline)
                 Spacer()
                 Button {
@@ -987,20 +1080,38 @@ struct RemoteView: View {
             }
 
             if controller.devices.isEmpty {
-                Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No Apple TVs discovered yet.")
+                Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No TVs discovered yet.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .padding(.vertical, 6)
             } else {
                 ForEach(controller.devices) { device in
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: device.platform.symbolName)
+                                .font(.system(size: 13))
+                                .foregroundColor(platformTint(device.platform))
+                                .frame(width: 22, height: 22)
+                                .background(platformTint(device.platform).opacity(0.14))
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(device.name)
-                                    .font(.system(size: 13, weight: .medium))
+                                HStack(spacing: 5) {
+                                    Text(device.name)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .lineLimit(1)
+                                    Text(device.platform.shortBadge)
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundColor(platformTint(device.platform))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(platformTint(device.platform).opacity(0.14))
+                                        .clipShape(Capsule())
+                                }
                                 Text("\(device.model) • \(device.address)")
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
+                                    .lineLimit(1)
                             }
                             Spacer()
                             if controller.connectedDevice?.id == device.id {
@@ -1008,7 +1119,7 @@ struct RemoteView: View {
                                     Task { await controller.disconnect() }
                                 }
                                 .controlSize(.small)
-                            } else if device.companionPaired {
+                            } else if device.paired {
                                 Button("Connect") {
                                     showDevicePicker = false
                                     Task { await controller.connect(device: device) }
@@ -1016,45 +1127,84 @@ struct RemoteView: View {
                                 .controlSize(.small)
                                 .buttonStyle(.borderedProminent)
                             } else {
-                                Button("Pair") {
+                                Button(device.platform == .samsung ? "Allow" : "Pair") {
                                     showDevicePicker = false
-                                    Task { await controller.startPairing(device: device, target: .companion) }
+                                    Task { await controller.startPairing(device: device) }
                                 }
                                 .controlSize(.small)
                                 .buttonStyle(.borderedProminent)
                             }
                         }
 
-                        if device.companionPaired {
-                            HStack(spacing: 10) {
-                                if controller.connectedDevice?.id == device.id {
-                                    if controller.isAirPlayConnected {
-                                        Label("Now Playing Active", systemImage: "checkmark.circle.fill")
+                        // Per-platform status & secondary actions
+                        HStack(spacing: 10) {
+                            switch device.platform {
+                            case .appleTV:
+                                if device.companionPaired {
+                                    if controller.connectedDevice?.id == device.id {
+                                        if controller.isAirPlayConnected {
+                                            Label("Now Playing Active", systemImage: "checkmark.circle.fill")
+                                                .font(.caption2)
+                                                .foregroundColor(.green.opacity(0.9))
+                                        } else {
+                                            Button("Reconnect Now Playing") {
+                                                Task { await controller.reconnectAirPlay() }
+                                            }
+                                            .buttonStyle(.link)
                                             .font(.caption2)
-                                            .foregroundColor(.green.opacity(0.9))
-                                    } else {
-                                        Button("Reconnect Now Playing") {
-                                            Task { await controller.reconnectAirPlay() }
+                                        }
+                                    } else if !device.airplayPaired {
+                                        Button("Pair AirPlay (Now Playing)") {
+                                            showDevicePicker = false
+                                            Task { await controller.startPairing(device: device, target: .airplay) }
                                         }
                                         .buttonStyle(.link)
                                         .font(.caption2)
                                     }
-                                } else if !device.airplayPaired {
-                                    Button("Pair AirPlay (Now Playing)") {
-                                        showDevicePicker = false
-                                        Task { await controller.startPairing(device: device, target: .airplay) }
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
                                     }
                                     .buttonStyle(.link)
+                                    .foregroundColor(.red)
                                     .font(.caption2)
                                 }
-                                Button("Unpair") {
-                                    Task { await controller.unpair(device: device) }
+                            case .samsung:
+                                if device.samsungTokenSaved {
+                                    Label("Authorized", systemImage: "checkmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
+                                    }
+                                    .buttonStyle(.link)
+                                    .foregroundColor(.red)
+                                    .font(.caption2)
+                                } else {
+                                    Text("Tap Allow, then accept on TV")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            case .roku:
+                                Label("Ready (No PIN needed)", systemImage: "checkmark.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundColor(.green.opacity(0.9))
+                            case .fireTV:
+                                Button(device.fireTVUseADB ? "Mode: ADB (Switch to PIN)" : "Mode: Native PIN (Switch to ADB)") {
+                                    Task { await controller.toggleFireTVADBMode(for: device) }
                                 }
                                 .buttonStyle(.link)
-                                .foregroundColor(.red)
                                 .font(.caption2)
+                                if device.fireTVTokenSaved || device.fireTVUseADB {
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
+                                    }
+                                    .buttonStyle(.link)
+                                    .foregroundColor(.red)
+                                    .font(.caption2)
+                                }
                             }
                         }
+                        .padding(.leading, 30)
                     }
                     .padding(.vertical, 2)
                 }
@@ -1063,7 +1213,7 @@ struct RemoteView: View {
             Divider()
 
             HStack(spacing: 6) {
-                TextField("Manual IP (e.g. 192.168.1.50)", text: $manualIP)
+                TextField("Manual IP (Apple TV / Samsung / Roku / Fire TV)", text: $manualIP)
                     .textFieldStyle(.roundedBorder)
                     .font(.caption)
                 Button("Find") {
@@ -1074,14 +1224,14 @@ struct RemoteView: View {
             }
         }
         .padding(12)
-        .frame(width: 300)
+        .frame(width: 336)
     }
 
-    // MARK: - PIN Pairing Sheet
+    // MARK: - Pairing / TV Authorization Sheet
 
     private var pairingSheet: some View {
         VStack(spacing: 14) {
-            Image(systemName: controller.pairingTarget == .companion ? "appletvremote.gen4.fill" : "airplayvideo")
+            Image(systemName: controller.pairingTarget.symbolName)
                 .font(.system(size: 28))
                 .foregroundColor(.accentColor)
 
@@ -1093,12 +1243,23 @@ struct RemoteView: View {
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
 
-            TextField("0000", text: $pinInput)
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.center)
-                .font(.system(size: 20, weight: .bold, design: .monospaced))
-                .frame(width: 120)
-                .onSubmit { submitPin() }
+            if controller.pairingTarget.requiresPinInput {
+                TextField("0000", text: $pinInput)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 20, weight: .bold, design: .monospaced))
+                    .frame(width: 120)
+                    .onSubmit { submitPin() }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Waiting for approval on TV...")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 6)
+            }
 
             if let err = controller.errorMessage {
                 Text(err)
@@ -1112,15 +1273,17 @@ struct RemoteView: View {
                     pinInput = ""
                     controller.skipOrCancelPairing()
                 }
-                Button(controller.isSubmittingPin ? "Pairing..." : "Pair") {
-                    submitPin()
+                if controller.pairingTarget.requiresPinInput {
+                    Button(controller.isSubmittingPin ? "Pairing..." : "Pair") {
+                        submitPin()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(controller.isSubmittingPin || pinInput.trimmingCharacters(in: .whitespaces).count < 4)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(controller.isSubmittingPin || pinInput.trimmingCharacters(in: .whitespaces).count < 4)
             }
         }
         .padding(20)
-        .frame(width: 280)
+        .frame(width: 300)
     }
 
     private func submitPin() {
