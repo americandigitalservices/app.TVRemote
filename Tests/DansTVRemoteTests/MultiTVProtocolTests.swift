@@ -47,6 +47,11 @@ final class MultiTVProtocolTests: XCTestCase {
 
         XCTAssertEqual(SamsungTVClient.mapCommandToKey("input_source"), "KEY_SOURCE")
         XCTAssertEqual(SamsungTVClient.mapCommandToKey("menu"), "KEY_RETURN")
+        XCTAssertEqual(SamsungTVClient.mapCommandToKey("hdmi1"), "KEY_HDMI1")
+        XCTAssertEqual(SamsungTVClient.mapCommandToKey("num_5"), "KEY_5")
+        XCTAssertEqual(SamsungTVClient.mapCommandToKey("color_red"), "KEY_RED")
+        XCTAssertEqual(SamsungTVClient.mapCommandToKey("channel_prev"), "KEY_PRECH")
+        XCTAssertEqual(SamsungTVClient.mapCommandToKey("settings_menu"), "KEY_MENU")
 
         // Wake-on-LAN 102-byte magic packet
         let wol = try XCTUnwrap(SamsungTVClient.buildWakeOnLANPacket(macAddress: "AA:BB:CC:DD:EE:01"))

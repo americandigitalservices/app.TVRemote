@@ -267,6 +267,13 @@ actor RokuTVClient {
         case "input_source": return "InputTuner"
         case "channel_up": return "ChannelUp"
         case "channel_down": return "ChannelDown"
+        case "settings_menu", "info": return "Info"
+        case "exit": return "Home"
+        case "hdmi1": return "InputHDMI1"
+        case "hdmi2": return "InputHDMI2"
+        case "hdmi3": return "InputHDMI3"
+        case "hdmi4": return "InputHDMI4"
+        case "tv_tuner": return "InputTuner"
         default: return nil
         }
     }

@@ -260,6 +260,8 @@ actor FireTVClient {
         case "turn_off": return "sleep"
         case "turn_on": return "wakeup"
         case "input_source": return "input"
+        case "settings_menu", "info": return "menu"
+        case "exit": return "home"
         default: return nil
         }
     }
@@ -283,8 +285,32 @@ actor FireTVClient {
         case "volume_down": return 25  // KEYCODE_VOLUME_DOWN
         case "mute": return 164        // KEYCODE_VOLUME_MUTE
         case "turn_off": return 223    // KEYCODE_SLEEP
-        case "turn_on": return 224     // KEYCODE_WAKEUP
+        case "turn_on": return 224      // KEYCODE_WAKEUP
         case "input_source": return 178 // KEYCODE_TV_INPUT
+        case "channel_up": return 166   // KEYCODE_CHANNEL_UP
+        case "channel_down": return 167 // KEYCODE_CHANNEL_DOWN
+        case "channel_prev": return 229 // KEYCODE_LAST_CHANNEL
+        case "guide": return 172        // KEYCODE_GUIDE
+        case "settings_menu": return 176 // KEYCODE_SETTINGS
+        case "info": return 165         // KEYCODE_INFO
+        case "exit": return 111         // KEYCODE_ESCAPE
+        case "stop": return 86          // KEYCODE_MEDIA_STOP
+        case "captions": return 175     // KEYCODE_CAPTIONS
+        case "color_red": return 183    // KEYCODE_PROG_RED
+        case "color_green": return 184  // KEYCODE_PROG_GREEN
+        case "color_yellow": return 185 // KEYCODE_PROG_YELLOW
+        case "color_blue": return 186   // KEYCODE_PROG_BLUE
+        case "num_0": return 7
+        case "num_1": return 8
+        case "num_2": return 9
+        case "num_3": return 10
+        case "num_4": return 11
+        case "num_5": return 12
+        case "num_6": return 13
+        case "num_7": return 14
+        case "num_8": return 15
+        case "num_9": return 16
+        case "num_dash": return 69      // KEYCODE_MINUS
         default: return nil
         }
     }

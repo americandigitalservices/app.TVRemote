@@ -177,6 +177,12 @@ actor VizioTVClient {
         case "input_source": return VizioKeyCode(codeset: 7, code: 1)
         case "channel_up": return VizioKeyCode(codeset: 8, code: 1)
         case "channel_down": return VizioKeyCode(codeset: 8, code: 0)
+        case "channel_prev": return VizioKeyCode(codeset: 8, code: 2)
+        case "settings_menu": return VizioKeyCode(codeset: 4, code: 8)
+        case "info": return VizioKeyCode(codeset: 4, code: 6)
+        case "exit": return VizioKeyCode(codeset: 9, code: 0)
+        case "captions": return VizioKeyCode(codeset: 4, code: 4)
+        case "stop": return VizioKeyCode(codeset: 2, code: 2)
         default: return nil
         }
     }

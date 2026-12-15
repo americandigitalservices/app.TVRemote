@@ -53,13 +53,18 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
 struct TVCapabilities: OptionSet, Equatable {
     let rawValue: Int
 
-    static let nowPlaying   = TVCapabilities(rawValue: 1 << 0)
-    static let scrubbing    = TVCapabilities(rawValue: 1 << 1)
-    static let apps         = TVCapabilities(rawValue: 1 << 2)
-    static let liveKeyboard = TVCapabilities(rawValue: 1 << 3)
-    static let touchpad     = TVCapabilities(rawValue: 1 << 4)
-    static let inputSource  = TVCapabilities(rawValue: 1 << 5)
-    static let wakeOnLAN    = TVCapabilities(rawValue: 1 << 6)
+    static let nowPlaying       = TVCapabilities(rawValue: 1 << 0)
+    static let scrubbing        = TVCapabilities(rawValue: 1 << 1)
+    static let apps             = TVCapabilities(rawValue: 1 << 2)
+    static let liveKeyboard     = TVCapabilities(rawValue: 1 << 3)
+    static let touchpad         = TVCapabilities(rawValue: 1 << 4)
+    static let inputSource      = TVCapabilities(rawValue: 1 << 5)
+    static let wakeOnLAN        = TVCapabilities(rawValue: 1 << 6)
+    static let extendedControls = TVCapabilities(rawValue: 1 << 7)
+    static let numberPad        = TVCapabilities(rawValue: 1 << 8)
+    static let colorButtons     = TVCapabilities(rawValue: 1 << 9)
+    static let hdmiInputs       = TVCapabilities(rawValue: 1 << 10)
+    static let channelControls  = TVCapabilities(rawValue: 1 << 11)
 }
 
 struct TVDevice: Identifiable, Codable, Equatable {
@@ -112,24 +117,28 @@ struct TVDevice: Identifiable, Codable, Equatable {
         case .appleTV:
             return [.nowPlaying, .scrubbing, .apps, .liveKeyboard, .touchpad]
         case .samsung:
-            var caps: TVCapabilities = [.apps, .liveKeyboard, .inputSource]
+            var caps: TVCapabilities = [.apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons, .hdmiInputs]
             if macAddress != nil { caps.insert(.wakeOnLAN) }
             return caps
         case .roku:
-            return [.nowPlaying, .apps, .liveKeyboard, .inputSource]
-        case .fireTV, .androidTV:
+            return [.nowPlaying, .apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .hdmiInputs]
+        case .fireTV:
             if fireTVUseADB {
-                return [.nowPlaying, .apps, .liveKeyboard, .inputSource]
+                return [.nowPlaying, .apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .numberPad]
             }
-            return [.apps, .liveKeyboard, .inputSource]
+            return [.apps, .liveKeyboard, .inputSource, .extendedControls]
+        case .androidTV:
+            var caps: TVCapabilities = [.apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons]
+            if fireTVUseADB { caps.insert(.nowPlaying) }
+            return caps
         case .lg:
-            var caps: TVCapabilities = [.apps, .liveKeyboard, .inputSource]
+            var caps: TVCapabilities = [.apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons]
             if macAddress != nil { caps.insert(.wakeOnLAN) }
             return caps
         case .vizio:
-            return [.apps, .inputSource]
+            return [.apps, .inputSource, .extendedControls, .channelControls]
         case .sony:
-            var caps: TVCapabilities = [.apps, .inputSource]
+            var caps: TVCapabilities = [.apps, .inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons, .hdmiInputs]
             if macAddress != nil { caps.insert(.wakeOnLAN) }
             return caps
         }
