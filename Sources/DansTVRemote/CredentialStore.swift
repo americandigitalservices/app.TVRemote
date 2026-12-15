@@ -13,8 +13,7 @@ final class CredentialStore {
     private(set) var appOrderByDeviceId: [String: [String]] = [:]
 
     init(directory: URL? = nil) {
-        let base = directory ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/apple-tv-remote", isDirectory: true)
+        let base = directory ?? PlatformStorage.defaultConfigDirectory
         self.configDir = base
         self.credsFile = base.appendingPathComponent("native_credentials.json")
         self.hostsFile = base.appendingPathComponent("known_hosts.json")

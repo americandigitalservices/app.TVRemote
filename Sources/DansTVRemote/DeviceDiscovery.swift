@@ -535,8 +535,9 @@ final class DeviceDiscovery {
         return Array(prefixes)
     }
 
-    /// Reads private IPv4 neighbors from the local ARP cache so TVs on mDNS/SSDP-filtered routers are found automatically.
+    /// Reads private IPv4 neighbors from the local ARP cache on macOS so TVs on mDNS/SSDP-filtered routers are found automatically.
     private static func readARPNeighborIPs() async -> Set<String> {
+        #if os(macOS)
         await Task.detached(priority: .utility) {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/sbin/arp")
@@ -567,6 +568,9 @@ final class DeviceDiscovery {
                 return Set<String>()
             }
         }.value
+        #else
+        return Set<String>()
+        #endif
     }
 
     /// Sends UDP SSDP M-SEARCH probes for Roku ECP, Samsung, LG webOS, and DIAL/SSDP devices.

@@ -587,7 +587,7 @@ actor AirPlayMRPClient {
         conn.enableEncryption(outputKey: ctrlOut, inputKey: ctrlIn)
 
         // 2. RTSP SETUP (Event Channel)
-        let hostName = Host.current().localizedName ?? "Mac"
+        let hostName = PlatformDevice.localizedName
         let setup1Plist: [String: Any] = [
             "isRemoteControlOnly": true,
             "osName": "Mac OS X",

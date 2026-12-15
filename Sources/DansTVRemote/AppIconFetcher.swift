@@ -1,11 +1,15 @@
 import Foundation
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 
-/// Fetches & caches tvOS app icons from the public iTunes Lookup API and local macOS
-/// system app icons for Apple's built-in tvOS apps, with SF Symbol fallbacks.
+/// Fetches & caches TV app icons from direct TV endpoints (Roku/LG/Sony), the public iTunes Lookup API,
+/// and (on macOS) local system app icons for Apple's built-in tvOS apps, with SF Symbol fallbacks.
 @MainActor
 final class AppIconLoader: ObservableObject {
-    @Published private(set) var icons: [String: NSImage] = [:]
+    @Published private(set) var icons: [String: PlatformImage] = [:]
     private var pending = Set<String>()
     private let cacheDir: URL
 
@@ -70,7 +74,9 @@ final class AppIconLoader: ObservableObject {
             pending.insert(app.id)
 
             let diskURL = cacheURL(for: app.id)
+            #if os(macOS)
             let localPath = Self.macSystemAppPaths[app.id]
+            #endif
             let mappedStoreId = Self.appleStoreBundleIDs[app.id]
             let directIconURL = app.iconURL
             let appId = app.id
@@ -83,16 +89,16 @@ final class AppIconLoader: ObservableObject {
                 let cachedData: Data? = await Task.detached(priority: .userInitiated) {
                     try? Data(contentsOf: diskURL)
                 }.value
-                if let cachedData, let img = NSImage(data: cachedData) {
+                if let cachedData, let img = PlatformImage(data: cachedData) {
                     self?.icons[appId] = img
                     return
                 }
 
-                // 1b. Direct TV-provided icon URL (e.g. Roku /query/icon/<id>)
+                // 1b. Direct TV-provided icon URL (e.g. Roku /query/icon/<id>, LG/Sony icons)
                 if let directIconURL, let url = URL(string: directIconURL) {
                     if let (data, resp) = try? await URLSession.shared.data(from: url),
                        let http = resp as? HTTPURLResponse, http.statusCode == 200,
-                       let img = NSImage(data: data) {
+                       let img = PlatformImage(data: data) {
                         Task.detached(priority: .utility) {
                             try? data.write(to: diskURL, options: [.atomic])
                         }
@@ -101,6 +107,7 @@ final class AppIconLoader: ObservableObject {
                     }
                 }
 
+                #if os(macOS)
                 // 2. Special built-in tvOS icons rendered & cached to disk
                 if appId == "com.apple.TVHomeSharing" || appId == "com.apple.Sing" {
                     let renderedData: Data? = await Task.detached(priority: .userInitiated) {
@@ -111,7 +118,7 @@ final class AppIconLoader: ObservableObject {
                         try? png.write(to: diskURL, options: [.atomic])
                         return png
                     }.value
-                    if let renderedData, let img = NSImage(data: renderedData) {
+                    if let renderedData, let img = PlatformImage(data: renderedData) {
                         self?.icons[appId] = img
                         return
                     }
@@ -128,11 +135,12 @@ final class AppIconLoader: ObservableObject {
                         }
                         return png
                     }.value
-                    if let trimmedData, let img = NSImage(data: trimmedData) {
+                    if let trimmedData, let img = PlatformImage(data: trimmedData) {
                         self?.icons[appId] = img
                         if shouldCacheLocal { return }
                     }
                 }
+                #endif
 
                 // 4. Fetch official 512x512 square artwork from iTunes Lookup API
                 let lookupBundleId = mappedStoreId ?? appId
@@ -140,7 +148,7 @@ final class AppIconLoader: ObservableObject {
                     bundleID: lookupBundleId,
                     name: mappedStoreId != nil ? nil : appName
                 ),
-                   let img = NSImage(data: data) {
+                   let img = PlatformImage(data: data) {
                     await Task.detached(priority: .utility) {
                         try? data.write(to: diskURL, options: [.atomic])
                     }.value
@@ -155,6 +163,7 @@ final class AppIconLoader: ObservableObject {
         return cacheDir.appendingPathComponent("\(safe).png")
     }
 
+    #if os(macOS)
     nonisolated private static func pngData(for image: NSImage) -> Data? {
         guard let tiff = image.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff) else { return nil }
@@ -271,6 +280,7 @@ final class AppIconLoader: ObservableObject {
         }
         return out
     }
+    #endif
 
     nonisolated private static func fetchIconData(bundleID: String, name: String?) async -> Data? {
         let country = Locale.current.region?.identifier.lowercased() ?? "us"

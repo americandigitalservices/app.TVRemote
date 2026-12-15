@@ -94,8 +94,7 @@ final class ADBKeyPair {
     }
 
     static func loadOrCreate(directory: URL? = nil) throws -> ADBKeyPair {
-        let base = directory ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/apple-tv-remote", isDirectory: true)
+        let base = directory ?? PlatformStorage.defaultConfigDirectory
         let keyURL = base.appendingPathComponent("adb_key.der")
 
         let privKey: SecKey

@@ -203,7 +203,7 @@ actor CompanionClient {
 
         // Companion session handshake
         let clientIdStr = String(decoding: credentials.clientId, as: UTF8.self)
-        let hostName = Host.current().localizedName ?? "Mac"
+        let hostName = PlatformDevice.localizedName
         _ = try await sendRequest(identifier: "_systemInfo", content: [
             "_bf": .int(0),
             "_cf": .int(512),
@@ -213,7 +213,7 @@ actor CompanionClient {
             "_pubID": .string(DeviceIdentity.localMAC),
             "_sf": .int(256),
             "_sv": .string("170.18"),
-            "model": .string("MacBookPro18,1"),
+            "model": .string(PlatformDevice.companionModel),
             "name": .string(hostName),
         ])
 

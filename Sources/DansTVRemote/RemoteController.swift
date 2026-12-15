@@ -1,6 +1,10 @@
 import Foundation
+#if os(macOS)
 import AppKit
 import ServiceManagement
+#else
+import UIKit
+#endif
 
 enum ScrollSpeed: String, CaseIterable, Identifiable {
     case slow = "Slow"
@@ -134,10 +138,12 @@ final class RemoteController: ObservableObject {
     @Published var isSubmittingPin = false
 
     // Settings state
+    #if os(macOS)
     @Published var launchAtLogin: Bool = false
     @Published var globalHotkeyEnabled: Bool = HotkeyManager.shared.isEnabled
     @Published var hardwareMediaKeysEnabled: Bool = HardwareMediaKeyInterceptor.shared.isEnabled
     @Published var isAccessibilityGranted: Bool = HardwareMediaKeyInterceptor.shared.isAccessibilityGranted
+    #endif
     @Published var scrollSpeed: ScrollSpeed = ScrollSpeed(
         rawValue: UserDefaults.standard.string(forKey: "clickpadScrollSpeed") ?? ""
     ) ?? .normal
@@ -201,7 +207,9 @@ final class RemoteController: ObservableObject {
 
     init() {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        #if os(macOS)
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        #endif
         installWakeObserver()
         Task {
             await scanDevices()
@@ -211,13 +219,19 @@ final class RemoteController: ObservableObject {
 
     func shutdown() {
         if let wakeObserver {
+            #if os(macOS)
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            #else
+            NotificationCenter.default.removeObserver(wakeObserver)
+            #endif
             self.wakeObserver = nil
         }
         nowPlayingTicker?.cancel()
         nowPlayingTicker = nil
+        #if os(macOS)
         HotkeyManager.shared.unregister()
         HardwareMediaKeyInterceptor.shared.stop()
+        #endif
         let comp = companionClient
         let ap = airplayClient
         let sam = samsungClient
@@ -245,6 +259,7 @@ final class RemoteController: ObservableObject {
 
     // MARK: - Settings
 
+    #if os(macOS)
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -258,6 +273,7 @@ final class RemoteController: ObservableObject {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }
     }
+    #endif
 
     func setScrollSpeed(_ speed: ScrollSpeed) {
         scrollSpeed = speed
@@ -274,6 +290,7 @@ final class RemoteController: ObservableObject {
         }
     }
 
+    #if os(macOS)
     func setGlobalHotkeyEnabled(_ enabled: Bool) {
         HotkeyManager.shared.isEnabled = enabled
         globalHotkeyEnabled = enabled
@@ -308,8 +325,10 @@ final class RemoteController: ObservableObject {
             statusMessage = "Enable Dan's TV Remote in System Settings → Accessibility"
         }
     }
+    #endif
 
     private func installWakeObserver() {
+        #if os(macOS)
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
@@ -319,6 +338,17 @@ final class RemoteController: ObservableObject {
                 await self?.handleSystemWake()
             }
         }
+        #else
+        wakeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                await self?.handleSystemWake()
+            }
+        }
+        #endif
     }
 
     private func handleSystemWake() async {
@@ -1382,6 +1412,7 @@ final class RemoteController: ObservableObject {
     }
 
     func sendCommand(_ action: String) {
+        PlatformHaptics.tap()
         errorMessage = nil
         guard let device = connectedDevice else {
             errorMessage = "Not connected to a TV."
@@ -1537,6 +1568,7 @@ final class RemoteController: ObservableObject {
     }
 
     func toggleMute() {
+        PlatformHaptics.tap()
         guard let device = connectedDevice else { return }
         if device.platform != .appleTV {
             sendCommand("mute")
@@ -1661,8 +1693,9 @@ final class RemoteController: ObservableObject {
         }
     }
 
-    // MARK: - Trackpad Two-Finger Hover Scroll
+    // MARK: - Trackpad Two-Finger Hover Scroll (macOS)
 
+    #if os(macOS)
     func handleClickpadScroll(_ event: NSEvent) -> Bool {
         if !event.momentumPhase.isEmpty {
             return true
@@ -1871,6 +1904,7 @@ final class RemoteController: ObservableObject {
             }
         }
     }
+    #endif
 
     // MARK: - Live Incremental Keyboard Typing
 
