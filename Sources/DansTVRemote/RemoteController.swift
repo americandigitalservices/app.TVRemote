@@ -203,6 +203,7 @@ final class RemoteController: ObservableObject {
     private var multiTVScrollAccumX: Double = 0
     private var multiTVScrollAccumY: Double = 0
     private var multiTVDragLastStep: CGPoint = .zero
+    private var multiTVDragDidStep = false
     private var liveTextLastSent: String = ""
 
     private let store = CredentialStore()
@@ -1713,6 +1714,7 @@ final class RemoteController: ObservableObject {
         if connectedDevice?.platform != .appleTV {
             touchActive = true
             multiTVDragLastStep = .zero
+            multiTVDragDidStep = false
             return
         }
         touchSeqID &+= 1
@@ -1732,14 +1734,16 @@ final class RemoteController: ObservableObject {
         if connectedDevice?.platform != .appleTV {
             let dx = translation.x - multiTVDragLastStep.x
             let dy = translation.y - multiTVDragLastStep.y
-            let threshold: CGFloat = 34
+            let threshold: CGFloat = 30
             if abs(dy) >= threshold && abs(dy) >= abs(dx) {
                 multiTVDragLastStep = translation
+                multiTVDragDidStep = true
                 let dir = dy > 0 ? "down" : "up"
                 activeScrollDirection = dir
                 sendCommand(dir)
             } else if abs(dx) >= threshold {
                 multiTVDragLastStep = translation
+                multiTVDragDidStep = true
                 let dir = dx > 0 ? "right" : "left"
                 activeScrollDirection = dir
                 sendCommand(dir)
@@ -1771,7 +1775,20 @@ final class RemoteController: ObservableObject {
     func touchEnded(translation: CGPoint, velocity: CGPoint, surfaceSize: CGSize) {
         guard touchActive else { return }
         if connectedDevice?.platform != .appleTV {
+            if !multiTVDragDidStep {
+                let dist = hypot(translation.x, translation.y)
+                if dist >= 14 {
+                    let dir: String
+                    if abs(translation.y) >= abs(translation.x) {
+                        dir = translation.y > 0 ? "down" : "up"
+                    } else {
+                        dir = translation.x > 0 ? "right" : "left"
+                    }
+                    sendCommand(dir)
+                }
+            }
             touchActive = false
+            multiTVDragDidStep = false
             activeScrollDirection = nil
             return
         }

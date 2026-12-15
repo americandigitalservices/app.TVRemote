@@ -18,6 +18,7 @@ struct RemoteView: View {
     @State private var showDevicePicker = false
     @State private var showKeyboardBar = false
     @State private var showShortcutsSheet = false
+    @State private var showTVExtrasSheet = false
     @State private var textInput = ""
     @State private var manualIP = ""
     @State private var pinInput = ""
@@ -30,6 +31,11 @@ struct RemoteView: View {
     @State private var isDraggingTouchpad = false
     @State private var isScrollingTouchpad = false
     @State private var isHoveringClickpad = false
+    #if os(iOS)
+    @State private var clickpadPressZone: String? = nil
+    @State private var clickpadDidRepeat = false
+    @State private var clickpadHoldTask: Task<Void, Never>? = nil
+    #endif
     #if os(macOS)
     @State private var hostScreenHeight: CGFloat = NSScreen.main?.frame.height ?? 900
     #endif
@@ -83,6 +89,9 @@ struct RemoteView: View {
             }
             .sheet(isPresented: $showShortcutsSheet) {
                 KeyboardShortcutsSheet()
+            }
+            .sheet(isPresented: $showTVExtrasSheet) {
+                TVExtrasSheet(controller: controller)
             }
         #else
         ZStack {
@@ -141,6 +150,12 @@ struct RemoteView: View {
         .sheet(isPresented: $controller.isPairingInProgress) {
             pairingSheet
                 .presentationDetents([.medium])
+                .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $showTVExtrasSheet) {
+            TVExtrasSheet(controller: controller)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
                 .preferredColorScheme(.dark)
         }
         #endif
@@ -631,6 +646,7 @@ struct RemoteView: View {
                         )
                 )
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+                #if os(macOS)
                 .contentShape(Circle())
                 .gesture(
                     DragGesture(minimumDistance: 8)
@@ -649,8 +665,10 @@ struct RemoteView: View {
                             controller.touchEnded(translation: tr, velocity: vel, surfaceSize: CGSize(width: diameter, height: diameter))
                         }
                 )
+                #endif
 
             // Directional click ring + recessed center Select button
+            #if os(macOS)
             VStack(spacing: 0) {
                 ringDirectionButton(symbol: "chevron.up", action: "up", width: 88, height: armDepth)
                 HStack(spacing: 0) {
@@ -683,6 +701,35 @@ struct RemoteView: View {
                 }
                 ringDirectionButton(symbol: "chevron.down", action: "down", width: 88, height: armDepth)
             }
+            #else
+            VStack(spacing: 0) {
+                ringDirectionIndicator(symbol: "chevron.up", action: "up", width: 88, height: armDepth)
+                HStack(spacing: 0) {
+                    ringDirectionIndicator(symbol: "chevron.left", action: "left", width: armDepth, height: 88)
+                    Circle()
+                        .fill(
+                            (lastFeedback == "select" || clickpadPressZone == "select")
+                                ? Color.white.opacity(0.28)
+                                : (isDraggingTouchpad ? Color.white.opacity(0.16) : Color(red: 0.12, green: 0.12, blue: 0.15))
+                        )
+                        .frame(width: centerDiameter, height: centerDiameter)
+                        .overlay(
+                            Circle()
+                                .stroke(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(isDraggingTouchpad ? 0.34 : 0.18), Color.white.opacity(0.06)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 1
+                                )
+                        )
+                    ringDirectionIndicator(symbol: "chevron.right", action: "right", width: armDepth, height: 88)
+                }
+                ringDirectionIndicator(symbol: "chevron.down", action: "down", width: 88, height: armDepth)
+            }
+            .allowsHitTesting(false)
+            #endif
         }
         #if os(macOS)
         .background(
@@ -702,6 +749,72 @@ struct RemoteView: View {
                 }
             )
         )
+        #else
+        .contentShape(Circle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    let dist = hypot(value.translation.width, value.translation.height)
+                    if !isDraggingTouchpad && clickpadPressZone == nil {
+                        let zone = clickpadZone(for: value.startLocation, diameter: diameter, centerDiameter: centerDiameter)
+                        clickpadPressZone = zone
+                        clickpadDidRepeat = false
+                        if zone != "select" {
+                            clickpadHoldTask?.cancel()
+                            clickpadHoldTask = Task {
+                                try? await Task.sleep(nanoseconds: 420_000_000)
+                                guard !Task.isCancelled else { return }
+                                await MainActor.run {
+                                    clickpadDidRepeat = true
+                                    triggerDirection(zone)
+                                }
+                                while !Task.isCancelled {
+                                    try? await Task.sleep(nanoseconds: 160_000_000)
+                                    guard !Task.isCancelled else { return }
+                                    await MainActor.run {
+                                        triggerDirection(zone)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if dist >= 12 {
+                        clickpadHoldTask?.cancel()
+                        clickpadHoldTask = nil
+                        clickpadPressZone = nil
+                        if !isDraggingTouchpad {
+                            isDraggingTouchpad = true
+                            PlatformHaptics.selection()
+                            controller.touchBegan()
+                        }
+                        let tr = CGPoint(x: value.translation.width, y: value.translation.height)
+                        controller.touchMoved(translation: tr, surfaceSize: CGSize(width: diameter, height: diameter))
+                    }
+                }
+                .onEnded { value in
+                    clickpadHoldTask?.cancel()
+                    clickpadHoldTask = nil
+                    if isDraggingTouchpad {
+                        isDraggingTouchpad = false
+                        let tr = CGPoint(x: value.translation.width, y: value.translation.height)
+                        let vel = CGPoint(x: value.velocity.width, y: value.velocity.height)
+                        controller.touchEnded(translation: tr, velocity: vel, surfaceSize: CGSize(width: diameter, height: diameter))
+                    } else if let zone = clickpadPressZone, !clickpadDidRepeat {
+                        let center = diameter / 2
+                        let endDist = hypot(value.location.x - center, value.location.y - center)
+                        if endDist <= (diameter / 2) + 14 {
+                            triggerDirection(zone)
+                        }
+                    }
+                    clickpadPressZone = nil
+                    clickpadDidRepeat = false
+                }
+        )
+        .onDisappear {
+            clickpadHoldTask?.cancel()
+            clickpadHoldTask = nil
+        }
         #endif
         .frame(width: diameter, height: diameter)
         .onHover { hovering in
@@ -711,6 +824,32 @@ struct RemoteView: View {
         .padding(.vertical, 2)
     }
 
+    #if os(iOS)
+    private func clickpadZone(for point: CGPoint, diameter: CGFloat, centerDiameter: CGFloat) -> String {
+        let center = diameter / 2
+        let dx = point.x - center
+        let dy = point.y - center
+        let dist = hypot(dx, dy)
+        if dist <= centerDiameter / 2 {
+            return "select"
+        }
+        if abs(dx) >= abs(dy) {
+            return dx < 0 ? "left" : "right"
+        } else {
+            return dy < 0 ? "up" : "down"
+        }
+    }
+
+    private func ringDirectionIndicator(symbol: String, action: String, width: CGFloat, height: CGFloat) -> some View {
+        let isActive = lastFeedback == action || controller.activeScrollDirection == action || clickpadPressZone == action
+        return Image(systemName: symbol)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundColor(isActive ? .white : .white.opacity(0.48))
+            .frame(width: width, height: height)
+    }
+    #endif
+
+    #if os(macOS)
     private func ringDirectionButton(symbol: String, action: String, width: CGFloat, height: CGFloat) -> some View {
         let isActive = lastFeedback == action || controller.activeScrollDirection == action
         let isHovered = hoveredControl == "dir_\(action)"
@@ -728,6 +867,7 @@ struct RemoteView: View {
             hoveredControl = hovering ? "dir_\(action)" : (hoveredControl == "dir_\(action)" ? nil : hoveredControl)
         }
     }
+    #endif
 
     private func triggerDirection(_ action: String) {
         controller.sendCommand(action)
@@ -907,17 +1047,17 @@ struct RemoteView: View {
     // MARK: - Skip 10s + Live Keyboard Utility Row
 
     private var remoteUtilityRow: some View {
-        let hasInput = controller.currentCapabilities.contains(.inputSource)
+        let hasExtras = controller.currentCapabilities.contains(.extendedControls)
         #if os(macOS)
         let utilityHeight: CGFloat = 38
         #else
         let utilityHeight: CGFloat = 44
         #endif
-        return HStack(spacing: hasInput ? 7 : 10) {
+        return HStack(spacing: hasExtras ? 7 : 10) {
             smallPillButton(
                 symbol: "gobackward.10",
                 help: "Skip Back / Rewind",
-                width: hasInput ? 52 : 66,
+                width: hasExtras ? 48 : 66,
                 height: utilityHeight,
                 highlighted: lastFeedback == "skip_backward"
             ) {
@@ -939,13 +1079,8 @@ struct RemoteView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "keyboard")
                         .font(.system(size: 13, weight: .medium))
-                    if !hasInput {
-                        Text("Keyboard")
-                            .font(.system(size: 12, weight: .medium))
-                    } else {
-                        Text("Type")
-                            .font(.system(size: 11, weight: .medium))
-                    }
+                    Text(hasExtras ? "Type" : "Keyboard")
+                        .font(.system(size: hasExtras ? 11 : 12, weight: .medium))
                     if controller.isKeyboardFocusedOnTV {
                         Circle().fill(Color.green).frame(width: 6, height: 6)
                     }
@@ -962,23 +1097,33 @@ struct RemoteView: View {
             .buttonStyle(.plain)
             .platformHelp("Live Keyboard (K)")
 
-            if hasInput {
-                smallPillButton(
-                    symbol: "rectangle.on.rectangle",
-                    help: "Input / Source",
-                    width: 48,
-                    height: utilityHeight,
-                    highlighted: lastFeedback == "input_source"
-                ) {
-                    controller.sendCommand("input_source")
-                    flashFeedback("input_source")
+            if hasExtras {
+                Button {
+                    showTVExtrasSheet = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.grid.3x3")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("TV")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: utilityHeight)
+                    .background(showTVExtrasSheet ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                    )
                 }
+                .buttonStyle(.plain)
+                .platformHelp("Extended TV Controls (Inputs, Channels, Keypad)")
             }
 
             smallPillButton(
                 symbol: "goforward.10",
                 help: "Skip Forward / Fast Forward",
-                width: hasInput ? 52 : 66,
+                width: hasExtras ? 48 : 66,
                 height: utilityHeight,
                 highlighted: lastFeedback == "skip_forward"
             ) {
