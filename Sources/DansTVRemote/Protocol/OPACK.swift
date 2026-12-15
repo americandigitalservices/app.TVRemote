@@ -154,20 +154,27 @@ enum OPACK {
             }
         }
 
-        // Reuse if already in objectList
-        if let idx = objectList.firstIndex(of: packed) {
-            if idx < 0x21 {
-                return Data([UInt8(0xA0 + idx)])
-            } else if idx <= 0xFF {
-                return Data([0xC1, UInt8(idx)])
-            } else if idx <= 0xFFFF {
-                var out = Data([0xC2])
-                var le = UInt16(idx).littleEndian
-                withUnsafeBytes(of: &le) { out.append(contentsOf: $0) }
-                return out
+        // Reuse if already in objectList (containers are never indexed, matching unpackValue)
+        let isContainer: Bool
+        switch value {
+        case .array, .dict: isContainer = true
+        default: isContainer = false
+        }
+        if !isContainer {
+            if let idx = objectList.firstIndex(of: packed) {
+                if idx < 0x21 {
+                    return Data([UInt8(0xA0 + idx)])
+                } else if idx <= 0xFF {
+                    return Data([0xC1, UInt8(idx)])
+                } else if idx <= 0xFFFF {
+                    var out = Data([0xC2])
+                    var le = UInt16(idx).littleEndian
+                    withUnsafeBytes(of: &le) { out.append(contentsOf: $0) }
+                    return out
+                }
+            } else if packed.count > 1 {
+                objectList.append(packed)
             }
-        } else if packed.count > 1 {
-            objectList.append(packed)
         }
 
         return packed

@@ -455,7 +455,8 @@ actor FireTVClient {
             }
             if trimmed.hasPrefix("state=PlaybackState") {
                 // e.g. state=PlaybackState {state=3, position=124000, ...} (3=Playing, 2=Paused, 6=Buffering)
-                if let stVal = extractInt(key: "state=", from: trimmed) {
+                let body = trimmed.range(of: "{").map { String(trimmed[$0.upperBound...]) } ?? trimmed
+                if let stVal = extractInt(key: "state=", from: body) {
                     let mapped: String
                     switch stVal {
                     case 3: mapped = "Playing"
@@ -467,7 +468,7 @@ actor FireTVClient {
                     if mapped == "Playing" || (!foundActivePlaying && (mapped == "Paused" || mapped == "Loading")) {
                         stateStr = mapped
                         activePackage = currentPkg
-                        if let posMs = extractInt(key: "position=", from: trimmed), posMs >= 0 {
+                        if let posMs = extractInt(key: "position=", from: body), posMs >= 0 {
                             positionSec = posMs / 1000
                         }
                         if mapped == "Playing" {
