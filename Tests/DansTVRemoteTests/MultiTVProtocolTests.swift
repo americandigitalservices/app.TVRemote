@@ -1,0 +1,227 @@
+import XCTest
+@testable import DansTVRemote
+
+final class MultiTVProtocolTests: XCTestCase {
+
+    // MARK: - Samsung Tizen
+
+    func testSamsungDeviceInfoJSONParsing() {
+        let json = """
+        {
+          "device": {
+            "OS": "Tizen",
+            "PowerState": "on",
+            "TokenAuthSupport": "true",
+            "id": "uuid:11111111-2222-3333-4444-555555555555",
+            "ip": "192.168.1.60",
+            "modelName": "QN43Q60BAFXZA",
+            "name": "Bedroom TV",
+            "type": "Samsung SmartTV",
+            "wifiMac": "AA:BB:CC:DD:EE:01"
+          },
+          "id": "uuid:11111111-2222-3333-4444-555555555555",
+          "name": "Bedroom TV",
+          "type": "Samsung SmartTV"
+        }
+        """
+        let info = SamsungDeviceInfo.parseDeviceInfoJSON(Data(json.utf8))
+        XCTAssertEqual(info?.id, "uuid:11111111-2222-3333-4444-555555555555")
+        XCTAssertEqual(info?.name, "Bedroom TV")
+        XCTAssertEqual(info?.modelName, "QN43Q60BAFXZA")
+        XCTAssertEqual(info?.os, "Tizen")
+        XCTAssertEqual(info?.wifiMac, "AA:BB:CC:DD:EE:01")
+        XCTAssertEqual(info?.tokenAuthSupport, true)
+
+        // Non-Samsung payload should return nil
+        XCTAssertNil(SamsungDeviceInfo.parseDeviceInfoJSON(Data("{\"type\":\"Router\"}".utf8)))
+    }
+
+    func testSamsungKeyPayloadAndWakeOnLANPacket() throws {
+        let payload = SamsungTVClient.makeKeyPayload(key: "KEY_VOLUP")
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+        XCTAssertEqual(obj["method"] as? String, "ms.remote.control")
+        let params = try XCTUnwrap(obj["params"] as? [String: Any])
+        XCTAssertEqual(params["DataOfCmd"] as? String, "KEY_VOLUP")
+        XCTAssertEqual(params["Cmd"] as? String, "Click")
+
+        XCTAssertEqual(SamsungTVClient.mapCommandToKey("input_source"), "KEY_SOURCE")
+        XCTAssertEqual(SamsungTVClient.mapCommandToKey("menu"), "KEY_RETURN")
+
+        // Wake-on-LAN 102-byte magic packet
+        let wol = try XCTUnwrap(SamsungTVClient.buildWakeOnLANPacket(macAddress: "AA:BB:CC:DD:EE:01"))
+        XCTAssertEqual(wol.count, 102)
+        XCTAssertEqual(Data(wol.prefix(6)), Data(repeating: 0xFF, count: 6))
+        let expectedMac = Data([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01])
+        for i in 0..<16 {
+            let offset = 6 + i * 6
+            XCTAssertEqual(Data(wol[offset..<(offset + 6)]), expectedMac)
+        }
+        XCTAssertNil(SamsungTVClient.buildWakeOnLANPacket(macAddress: "not-a-mac"))
+    }
+
+    // MARK: - Roku ECP
+
+    func testRokuXMLParsingAndLiteralEncoding() throws {
+        let deviceXML = """
+        <device-info>
+          <udn>29580000-0000-0000-0000-123456789abc</udn>
+          <vendor-name>Roku</vendor-name>
+          <model-name>Roku Ultra</model-name>
+          <user-device-name>Living Room Roku</user-device-name>
+          <software-version>13.1.4</software-version>
+          <is-tv>false</is-tv>
+        </device-info>
+        """
+        let dev = try XCTUnwrap(RokuTVClient.parseDeviceInfoXML(Data(deviceXML.utf8)))
+        XCTAssertEqual(dev.id, "29580000-0000-0000-0000-123456789abc")
+        XCTAssertEqual(dev.name, "Living Room Roku")
+        XCTAssertEqual(dev.modelName, "Roku Ultra")
+        XCTAssertEqual(dev.softwareVersion, "Roku OS 13.1.4")
+        XCTAssertFalse(dev.isTV)
+
+        let appsXML = """
+        <apps>
+          <app id="12" type="appl" version="5.1">Netflix</app>
+          <app id="837" type="appl" version="2.2">YouTube</app>
+        </apps>
+        """
+        let apps = RokuTVClient.parseAppsXML(Data(appsXML.utf8), host: "192.168.1.68", port: 8060)
+        XCTAssertEqual(apps.count, 2)
+        XCTAssertEqual(apps[0].id, "12")
+        XCTAssertEqual(apps[0].name, "Netflix")
+        XCTAssertEqual(apps[0].iconURL, "http://192.168.1.68:8060/query/icon/12")
+
+        let playerXML = """
+        <player error="false" state="play">
+          <plugin bandwidth="4400000 bps" id="12" name="Netflix"/>
+          <position>125000 ms</position>
+          <duration>3600000 ms</duration>
+        </player>
+        """
+        let state = RokuTVClient.parseMediaPlayerXML(Data(playerXML.utf8))
+        XCTAssertEqual(state.state, "play")
+        XCTAssertEqual(state.pluginId, "12")
+        XCTAssertEqual(state.pluginName, "Netflix")
+        XCTAssertEqual(state.positionSec, 125)
+        XCTAssertEqual(state.durationSec, 3600)
+
+        XCTAssertEqual(RokuTVClient.encodeLiteralKey("a"), "Lit_a")
+        XCTAssertEqual(RokuTVClient.encodeLiteralKey(" "), "Lit_%20")
+        XCTAssertEqual(RokuTVClient.encodeLiteralKey("/"), "Lit_%2F")
+    }
+
+    // MARK: - Fire TV & ADB
+
+    func testADBPacketFramingAndRSAKeyGeneration() async throws {
+        let payload = Data("host::DansTVRemote\0".utf8)
+        let pkt = ADBPacket(command: ADBCommand.cnxn.rawValue, arg0: 0x0100_0000, arg1: 262_144, payload: payload)
+        let wire = pkt.serialize()
+        XCTAssertEqual(wire.count, 24 + payload.count)
+
+        let header = try XCTUnwrap(ADBPacket.parseHeader(wire))
+        XCTAssertEqual(header.command, ADBCommand.cnxn.rawValue)
+        XCTAssertEqual(header.arg0, 0x0100_0000)
+        XCTAssertEqual(header.arg1, 262_144)
+        XCTAssertEqual(Int(header.dataLen), payload.count)
+        XCTAssertEqual(header.checksum, ADBPacket.checksum(payload))
+
+        // Corrupt magic byte should fail header validation
+        var corrupted = wire
+        corrupted[23] ^= 0xFF
+        XCTAssertNil(ADBPacket.parseHeader(corrupted))
+
+        // Verify pure-Swift 2048-bit RSA ADB key creation, Android 524-byte pubkey encoding, and token signing off main thread
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DansTVRemoteADBTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let (pubStr, sigLen, reloadedPubStr, perms) = try await Task.detached(priority: .userInitiated) {
+            let keyPair = try ADBKeyPair.loadOrCreate(directory: tempDir)
+            let token = Data((0..<20).map { UInt8($0 + 1) })
+            let sig = try keyPair.signToken(token)
+            let keyPath = tempDir.appendingPathComponent("adb_key.der").path
+            let attrs = try FileManager.default.attributesOfItem(atPath: keyPath)
+            let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+            let reloaded = try ADBKeyPair.loadOrCreate(directory: tempDir)
+            return (keyPair.adbPublicKeyString, sig.count, reloaded.adbPublicKeyString, perms)
+        }.value
+
+        let parts = pubStr.split(separator: " ")
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertEqual(String(parts[1]), "DansTVRemote")
+        let decodedPubStruct = try XCTUnwrap(Data(base64Encoded: String(parts[0])))
+        XCTAssertEqual(decodedPubStruct.count, 524)
+        XCTAssertEqual(sigLen, 256)
+        XCTAssertEqual(perms, 0o600)
+        XCTAssertEqual(reloadedPubStr, pubStr)
+    }
+
+    func testFireTVPackagesAndMediaSessionParsing() {
+        let pmOut = """
+        package:com.netflix.ninja
+        package:com.amazon.avod
+        package:com.plexapp.android
+        package:com.example.customplayer
+        """
+        let apps = FireTVClient.parseInstalledPackages(pmOut)
+        XCTAssertEqual(apps.map(\.name), ["Customplayer", "Netflix", "Plex", "Prime Video"])
+
+        let dumpsys = """
+        Sessions Stack - have 1 sessions:
+          Netflix com.netflix.ninja/NetflixSession (userId=0)
+            package=com.netflix.ninja
+            active=true
+            state=PlaybackState {state=3, position=245000, buffered position=0, speed=1.0}
+            metadata: size=3, description=Stranger Things, Season 4, null
+        """
+        let np = FireTVClient.parseMediaSessionOutput(dumpsys)
+        XCTAssertEqual(np.deviceState, "Playing")
+        XCTAssertEqual(np.appId, "com.netflix.ninja")
+        XCTAssertEqual(np.appName, "Netflix")
+        XCTAssertEqual(np.title, "Stranger Things")
+        XCTAssertEqual(np.artist, "Season 4")
+        XCTAssertEqual(np.position, 245)
+
+        XCTAssertEqual(FireTVClient.escapeForADBShellInputText("star wars \"iv\""), "star%swars%s\\\"iv\\\"")
+    }
+
+    // MARK: - Backwards-Compatible Credentials & Capabilities
+
+    func testLegacyAppleTVCredentialsStillDecodeAndCapabilitiesAdapt() throws {
+        let legacyJSON = """
+        {
+          "AA:BB:CC:DD:EE:FF": {
+            "companion": {
+              "ltpk": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+              "ltsk": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+              "atvId": "YXR2LWlk",
+              "clientId": "Y2xpZW50LWlk"
+            }
+          }
+        }
+        """
+        let decoded = try JSONDecoder().decode([String: StoredDeviceCredentials].self, from: Data(legacyJSON.utf8))
+        let creds = try XCTUnwrap(decoded["AA:BB:CC:DD:EE:FF"])
+        XCTAssertNotNil(creds.companion)
+        XCTAssertNil(creds.samsungToken)
+        XCTAssertNil(creds.fireTVClientToken)
+
+        let samsungDev = TVDevice(
+            id: "uuid:sam",
+            name: "Bedroom TV",
+            address: "192.168.1.60",
+            platform: .samsung,
+            model: "QN43Q60BAFXZA",
+            os: "Tizen",
+            macAddress: "AA:BB:CC:DD:EE:01"
+        )
+        XCTAssertFalse(samsungDev.capabilities.contains(.nowPlaying))
+        XCTAssertTrue(samsungDev.capabilities.contains(.inputSource))
+        XCTAssertTrue(samsungDev.capabilities.contains(.wakeOnLAN))
+
+        let rokuDev = TVDevice(id: "roku-1", name: "Roku", address: "192.168.1.68", platform: .roku, model: "Ultra", os: "Roku OS")
+        XCTAssertTrue(rokuDev.paired)
+        XCTAssertTrue(rokuDev.capabilities.contains(.nowPlaying))
+        XCTAssertFalse(rokuDev.capabilities.contains(.scrubbing))
+    }
+}
