@@ -27,6 +27,7 @@
 		98E8B158A3AF5000E12AB2CF /* BigUInt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */; };
 		A6539A287A7BB5C68483FFB4 /* RemoteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D709BCFBD7DD30301B59972 /* RemoteController.swift */; };
 		B040F3369594AB6C080C4FFB /* NowPlayingArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */; };
+		B7CA8AD3B5E78EF8A75DFF93 /* RokuTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4971BC4B4F2F47437E473716 /* RokuTVClient.swift */; };
 		B9C45C7FE73422753F7283ED /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75947B4BF165EF46FCF04C17 /* Models.swift */; };
 		CA0853CEAE98E2DEF87BE086 /* TCPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */; };
 		DD1802CF2FF13FEFE2DD0DEB /* HAPCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B61316016392F2848A070 /* HAPCrypto.swift */; };
@@ -54,6 +55,7 @@
 		384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TCPConnection.swift; sourceTree = "<group>"; };
 		3E128E476E3829F2B86681DC /* DeviceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDiscovery.swift; sourceTree = "<group>"; };
 		41FFFCBD83724D032F05C96E /* DansTVRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DansTVRemoteApp.swift; sourceTree = "<group>"; };
+		4971BC4B4F2F47437E473716 /* RokuTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RokuTVClient.swift; sourceTree = "<group>"; };
 		75947B4BF165EF46FCF04C17 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		75D9C6B595CCE59C31C14E78 /* AppLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLog.swift; sourceTree = "<group>"; };
 		76316217028900A5E7089DB3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -143,6 +145,7 @@
 				198B61316016392F2848A070 /* HAPCrypto.swift */,
 				F116A00910169E8CDA453E2F /* MiniProtobuf.swift */,
 				79266FA357297391420201C1 /* OPACK.swift */,
+				4971BC4B4F2F47437E473716 /* RokuTVClient.swift */,
 				DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */,
 				384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */,
 			);
@@ -289,6 +292,7 @@
 				8723B9584ABC8910A194AFA2 /* RemoteKeyboardRouter.swift in Sources */,
 				5BBBFB2579C61BF7EC78C860 /* RemoteView.swift in Sources */,
 				411D08F2B7F5E7A48547F557 /* RemoteWindowBridge.swift in Sources */,
+				B7CA8AD3B5E78EF8A75DFF93 /* RokuTVClient.swift in Sources */,
 				6EC55279E6513C2EC831B3F7 /* SamsungTVClient.swift in Sources */,
 				CA0853CEAE98E2DEF87BE086 /* TCPConnection.swift in Sources */,
 			);

@@ -439,7 +439,7 @@ actor SamsungTVClient {
             Task {
                 try? await ws.send(.string(str))
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
-                await self.timeoutPendingApps()
+                self.timeoutPendingApps()
             }
         }
         return liveApps.isEmpty ? Self.curatedSamsungApps : liveApps
