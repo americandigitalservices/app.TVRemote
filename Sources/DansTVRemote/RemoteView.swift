@@ -132,6 +132,7 @@ struct RemoteView: View {
                 .padding(.vertical, 6)
                 .background(Color.white.opacity(0.08))
                 .clipShape(Capsule())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .popover(isPresented: $showDevicePicker, arrowEdge: .bottom) {
@@ -156,6 +157,7 @@ struct RemoteView: View {
                             .frame(width: 28, height: 28)
                             .background(Color.white.opacity(0.08))
                             .clipShape(Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .help(isFloatingWindow ? "Close Floating Remote" : "Pop Out Floating Remote (⌥⌘T)")
@@ -239,6 +241,9 @@ struct RemoteView: View {
     private var tabPicker: some View {
         HStack(spacing: 4) {
             ForEach(RemoteTab.allCases, id: \.self) { tab in
+                let hoverKey = "tab_\(tab.rawValue)"
+                let isSelected = selectedTab == tab
+                let isHovered = hoveredControl == hoverKey
                 Button {
                     selectedTab = tab
                     if tab == .apps && controller.apps.isEmpty {
@@ -249,10 +254,18 @@ struct RemoteView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
-                        .background(selectedTab == tab ? Color.white.opacity(0.16) : Color.clear)
+                        .background(
+                            isSelected
+                                ? Color.white.opacity(0.16)
+                                : (isHovered ? Color.white.opacity(0.07) : Color.clear)
+                        )
                         .clipShape(Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .onHover { hovering in
+                    hoveredControl = hovering ? hoverKey : (hoveredControl == hoverKey ? nil : hoveredControl)
+                }
             }
         }
         .padding(3)
