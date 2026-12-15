@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 import UniformTypeIdentifiers
 
 // MARK: - App Grid Tile + Drag Reorder Delegate
@@ -23,14 +22,14 @@ struct AppTileView: View {
                                 .fill(Color.white.opacity(0.08))
                                 .frame(width: 46, height: 46)
                                 .overlay(
-                                    Image(nsImage: img)
+                                    Image(platformImage: img)
                                         .resizable()
                                         .aspectRatio(contentMode: .fit)
                                         .padding(3)
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         } else {
-                            Image(nsImage: img)
+                            Image(platformImage: img)
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
                                 .frame(width: 46, height: 46)
@@ -76,10 +75,11 @@ struct AppTileView: View {
                 Button("Move to Top") { onPinToTop() }
             }
         }
-        .help("Launch \(app.name) (drag to reorder)")
+        .platformHelp("Launch \(app.name) (drag to reorder)")
     }
 }
 
+#if os(macOS)
 struct KeyboardShortcutsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -134,6 +134,7 @@ struct KeyboardShortcutsSheet: View {
         .environment(\.colorScheme, .dark)
     }
 }
+#endif
 
 struct AppDropDelegate: DropDelegate {
     let targetAppId: String

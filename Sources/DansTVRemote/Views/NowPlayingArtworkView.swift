@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - Now Playing Artwork + App Icon Badge
 
@@ -8,23 +7,23 @@ struct NowPlayingArtworkView: View {
     @ObservedObject var iconLoader: AppIconLoader
 
     var body: some View {
-        let mediaArtwork: NSImage? = {
+        let mediaArtwork: PlatformImage? = {
             guard let b64 = np.artworkBase64,
                   let data = Data(base64Encoded: b64) else { return nil }
-            return NSImage(data: data)
+            return PlatformImage(data: data)
         }()
-        let appIcon: NSImage? = np.appId.flatMap { iconLoader.icons[$0] }
+        let appIcon: PlatformImage? = np.appId.flatMap { iconLoader.icons[$0] }
 
         ZStack(alignment: .bottomTrailing) {
             if let mediaArtwork {
-                Image(nsImage: mediaArtwork)
+                Image(platformImage: mediaArtwork)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: 42, height: 42)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 if let appIcon {
-                    Image(nsImage: appIcon)
+                    Image(platformImage: appIcon)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 16, height: 16)
@@ -42,14 +41,14 @@ struct NowPlayingArtworkView: View {
                         .fill(Color.white.opacity(0.08))
                         .frame(width: 42, height: 42)
                         .overlay(
-                            Image(nsImage: appIcon)
+                            Image(platformImage: appIcon)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .padding(3)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 } else {
-                    Image(nsImage: appIcon)
+                    Image(platformImage: appIcon)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 42, height: 42)

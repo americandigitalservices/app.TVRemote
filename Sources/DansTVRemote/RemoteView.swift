@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 import UniformTypeIdentifiers
 
 enum RemoteTab: String, CaseIterable {
@@ -28,17 +30,131 @@ struct RemoteView: View {
     @State private var isDraggingTouchpad = false
     @State private var isScrollingTouchpad = false
     @State private var isHoveringClickpad = false
+    #if os(macOS)
     @State private var hostScreenHeight: CGFloat = NSScreen.main?.frame.height ?? 900
+    #endif
     @FocusState private var isTextFieldFocused: Bool
 
     var body: some View {
+        #if os(macOS)
+        mainContent
+            .padding(14)
+            .frame(width: 292)
+            .background(Color(red: 0.09, green: 0.09, blue: 0.11))
+            .background(
+                RemoteWindowAnchor(
+                    controller: controller,
+                    isRemoteTab: selectedTab == .remote,
+                    isTextFieldFocused: isTextFieldFocused,
+                    isDevicePickerOpen: showDevicePicker,
+                    onFeedback: { action in
+                        flashFeedback(action)
+                    },
+                    onToggleKeyboardBar: {
+                        showKeyboardBar.toggle()
+                        if showKeyboardBar {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                isTextFieldFocused = true
+                            }
+                        } else {
+                            textInput = ""
+                            controller.resetLiveText()
+                        }
+                    },
+                    onUnfocusTextField: {
+                        isTextFieldFocused = false
+                    },
+                    onScreenHeightChange: { height in
+                        if abs(hostScreenHeight - height) > 1 {
+                            hostScreenHeight = height
+                        }
+                    }
+                )
+            )
+            .foregroundColor(.white)
+            .environment(\.colorScheme, .dark)
+            .onChange(of: controller.isKeyboardFocusedOnTV) { _, focused in
+                if focused && !showKeyboardBar {
+                    showKeyboardBar = true
+                }
+            }
+            .sheet(isPresented: $controller.isPairingInProgress) {
+                pairingSheet
+            }
+            .sheet(isPresented: $showShortcutsSheet) {
+                KeyboardShortcutsSheet()
+            }
+        #else
+        ZStack {
+            Color(red: 0.09, green: 0.09, blue: 0.11)
+                .ignoresSafeArea()
+
+            mainContent
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .frame(maxWidth: 440, maxHeight: .infinity)
+        }
+        .foregroundColor(.white)
+        .environment(\.colorScheme, .dark)
+        .preferredColorScheme(.dark)
+        .onChange(of: controller.isKeyboardFocusedOnTV) { _, focused in
+            if focused && !showKeyboardBar {
+                showKeyboardBar = true
+            }
+        }
+        .sheet(isPresented: $showDevicePicker) {
+            NavigationStack {
+                ScrollView {
+                    devicePickerPopover
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                }
+                .background(Color(red: 0.09, green: 0.09, blue: 0.11).ignoresSafeArea())
+                .navigationTitle("Nearby TVs")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            Task { await controller.scanDevices() }
+                        } label: {
+                            if controller.isScanning {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                        }
+                        .disabled(controller.isScanning)
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { showDevicePicker = false }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $controller.isPairingInProgress) {
+            pairingSheet
+                .presentationDetents([.medium])
+                .preferredColorScheme(.dark)
+        }
+        #endif
+    }
+
+    private var mainContent: some View {
         VStack(spacing: 10) {
             headerBar
             tabPicker
 
             if selectedTab == .remote {
                 nowPlayingPanel
+                #if os(iOS)
+                Spacer(minLength: 4)
+                #endif
                 siriClickpadArea
+                #if os(iOS)
+                Spacer(minLength: 4)
+                #endif
                 siriButtonMatrix
                 if showKeyboardBar {
                     keyboardInputBar
@@ -49,52 +165,6 @@ struct RemoteView: View {
             }
 
             footerBar
-        }
-        .padding(14)
-        .frame(width: 292)
-        .background(Color(red: 0.09, green: 0.09, blue: 0.11))
-        .background(
-            RemoteWindowAnchor(
-                controller: controller,
-                isRemoteTab: selectedTab == .remote,
-                isTextFieldFocused: isTextFieldFocused,
-                isDevicePickerOpen: showDevicePicker,
-                onFeedback: { action in
-                    flashFeedback(action)
-                },
-                onToggleKeyboardBar: {
-                    showKeyboardBar.toggle()
-                    if showKeyboardBar {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            isTextFieldFocused = true
-                        }
-                    } else {
-                        textInput = ""
-                        controller.resetLiveText()
-                    }
-                },
-                onUnfocusTextField: {
-                    isTextFieldFocused = false
-                },
-                onScreenHeightChange: { height in
-                    if abs(hostScreenHeight - height) > 1 {
-                        hostScreenHeight = height
-                    }
-                }
-            )
-        )
-        .foregroundColor(.white)
-        .environment(\.colorScheme, .dark)
-        .onChange(of: controller.isKeyboardFocusedOnTV) { _, focused in
-            if focused && !showKeyboardBar {
-                showKeyboardBar = true
-            }
-        }
-        .sheet(isPresented: $controller.isPairingInProgress) {
-            pairingSheet
-        }
-        .sheet(isPresented: $showShortcutsSheet) {
-            KeyboardShortcutsSheet()
         }
     }
 
@@ -135,9 +205,11 @@ struct RemoteView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            #if os(macOS)
             .popover(isPresented: $showDevicePicker, arrowEdge: .bottom) {
                 devicePickerPopover
             }
+            #endif
 
             Spacer(minLength: 4)
 
@@ -148,6 +220,7 @@ struct RemoteView: View {
                     onSleep: { controller.sendCommand("turn_off") }
                 )
 
+                #if os(macOS)
                 if let onToggleFloating {
                     Button {
                         onToggleFloating()
@@ -160,80 +233,100 @@ struct RemoteView: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help(isFloatingWindow ? "Close Floating Remote" : "Pop Out Floating Remote (⌥⌘T)")
+                    .platformHelp(isFloatingWindow ? "Close Floating Remote" : "Pop Out Floating Remote (⌥⌘T)")
                 }
+                #endif
 
-                Menu {
-                    Button("Wake TV") { controller.sendCommand("turn_on") }
-                    Button("Sleep / Power Off TV") { controller.sendCommand("turn_off") }
-                    if controller.currentCapabilities.contains(.inputSource) {
-                        Button("Switch Input / Source") { controller.sendCommand("input_source") }
-                    }
-                    Divider()
-                    Toggle("Launch at Login", isOn: Binding(
-                        get: { controller.launchAtLogin },
-                        set: { controller.setLaunchAtLogin($0) }
-                    ))
-                    Toggle("Global Hotkey (⌥⌘T)", isOn: Binding(
-                        get: { controller.globalHotkeyEnabled },
-                        set: { controller.setGlobalHotkeyEnabled($0) }
-                    ))
-                    Toggle("Hardware Media Keys", isOn: Binding(
-                        get: { controller.hardwareMediaKeysEnabled },
-                        set: { controller.setHardwareMediaKeysEnabled($0) }
-                    ))
-                    if controller.hardwareMediaKeysEnabled && !controller.isAccessibilityGranted {
-                        Button("Grant Accessibility Permission...") {
-                            controller.requestAccessibilityForMediaKeys()
-                        }
-                    }
-                    Menu("Clickpad Scroll Speed") {
-                        ForEach(ScrollSpeed.allCases) { speed in
-                            Button {
-                                controller.setScrollSpeed(speed)
-                            } label: {
-                                if controller.scrollSpeed == speed {
-                                    Label(speed.rawValue, systemImage: "checkmark")
-                                } else {
-                                    Text(speed.rawValue)
-                                }
-                            }
-                        }
-                    }
-                    Button("Keyboard Shortcuts...") {
-                        showShortcutsSheet = true
-                    }
-                    if let dev = controller.connectedDevice, dev.platform != .roku {
-                        Divider()
-                        Button("Unpair \(dev.name)", role: .destructive) {
-                            Task { await controller.unpair(device: dev) }
-                        }
-                    }
-                    Divider()
-                    Button("Quit Dan's TV Remote") {
-                        controller.shutdown()
-                        NSApplication.shared.terminate(nil)
-                    }
-                } label: {
-                    ZStack(alignment: .topTrailing) {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(width: 28, height: 28)
-                            .background(Color.white.opacity(0.08))
-                            .clipShape(Circle())
-                        if controller.hardwareMediaKeysEnabled && !controller.isAccessibilityGranted {
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 7, height: 7)
-                                .offset(x: -1, y: 1)
-                        }
-                    }
-                }
-                .menuStyle(.borderlessButton)
-                .frame(width: 28, height: 28)
-                .help("Power & Settings")
+                settingsMenu
             }
         }
+    }
+
+    private var settingsMenu: some View {
+        #if os(macOS)
+        let circleSize: CGFloat = 28
+        #else
+        let circleSize: CGFloat = 34
+        #endif
+
+        return Menu {
+            Button("Wake TV") { controller.sendCommand("turn_on") }
+            Button("Sleep / Power Off TV") { controller.sendCommand("turn_off") }
+            if controller.currentCapabilities.contains(.inputSource) {
+                Button("Switch Input / Source") { controller.sendCommand("input_source") }
+            }
+            #if os(macOS)
+            Divider()
+            Toggle("Launch at Login", isOn: Binding(
+                get: { controller.launchAtLogin },
+                set: { controller.setLaunchAtLogin($0) }
+            ))
+            Toggle("Global Hotkey (⌥⌘T)", isOn: Binding(
+                get: { controller.globalHotkeyEnabled },
+                set: { controller.setGlobalHotkeyEnabled($0) }
+            ))
+            Toggle("Hardware Media Keys", isOn: Binding(
+                get: { controller.hardwareMediaKeysEnabled },
+                set: { controller.setHardwareMediaKeysEnabled($0) }
+            ))
+            if controller.hardwareMediaKeysEnabled && !controller.isAccessibilityGranted {
+                Button("Grant Accessibility Permission...") {
+                    controller.requestAccessibilityForMediaKeys()
+                }
+            }
+            Menu("Clickpad Scroll Speed") {
+                ForEach(ScrollSpeed.allCases) { speed in
+                    Button {
+                        controller.setScrollSpeed(speed)
+                    } label: {
+                        if controller.scrollSpeed == speed {
+                            Label(speed.rawValue, systemImage: "checkmark")
+                        } else {
+                            Text(speed.rawValue)
+                        }
+                    }
+                }
+            }
+            Button("Keyboard Shortcuts...") {
+                showShortcutsSheet = true
+            }
+            #endif
+            if let dev = controller.connectedDevice, dev.platform != .roku {
+                Divider()
+                Button("Unpair \(dev.name)", role: .destructive) {
+                    Task { await controller.unpair(device: dev) }
+                }
+            }
+            #if os(macOS)
+            Divider()
+            Button("Quit Dan's TV Remote") {
+                controller.shutdown()
+                NSApplication.shared.terminate(nil)
+            }
+            #endif
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: circleSize > 30 ? 14 : 12, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: circleSize, height: circleSize)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(Circle())
+                #if os(macOS)
+                if controller.hardwareMediaKeysEnabled && !controller.isAccessibilityGranted {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 7, height: 7)
+                        .offset(x: -1, y: 1)
+                }
+                #endif
+            }
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton)
+        #endif
+        .frame(width: circleSize, height: circleSize)
+        .platformHelp("Power & Settings")
     }
 
     // MARK: - Remote / Apps Tab Picker
@@ -347,7 +440,7 @@ struct RemoteView: View {
                         .padding(.vertical, 3)
                         .background(Color.orange.opacity(0.22))
                         .clipShape(Capsule())
-                        .help("Switch to ADB mode for Now Playing & full installed app list")
+                        .platformHelp("Switch to ADB mode for Now Playing & full installed app list")
                     } else {
                         statusBadge(text: dev.platform.shortBadge, dotColor: .green, muted: false)
                     }
@@ -368,7 +461,7 @@ struct RemoteView: View {
                         NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
                     }
                     .buttonStyle(.plain)
-                    .help("Click to Play/Pause")
+                    .platformHelp("Click to Play/Pause")
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayTitle)
@@ -498,8 +591,13 @@ struct RemoteView: View {
     // MARK: - Siri Remote Circular Clickpad (60Hz Touchpad + D-Pad Ring)
 
     private var siriClickpadArea: some View {
+        #if os(macOS)
         let diameter: CGFloat = 220
         let centerDiameter: CGFloat = 94
+        #else
+        let diameter: CGFloat = 246
+        let centerDiameter: CGFloat = 104
+        #endif
         let armDepth: CGFloat = (diameter - centerDiameter) / 2
         let isTouchActive = isDraggingTouchpad || isScrollingTouchpad
 
@@ -575,12 +673,13 @@ struct RemoteView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .help("Select (Return)")
+                    .platformHelp("Select (Return)")
                     ringDirectionButton(symbol: "chevron.right", action: "right", width: armDepth, height: 88)
                 }
                 ringDirectionButton(symbol: "chevron.down", action: "down", width: 88, height: armDepth)
             }
         }
+        #if os(macOS)
         .background(
             ClickpadScrollMonitor(
                 isEnabled: selectedTab == .remote && !controller.isPairingInProgress && !showDevicePicker && !isDraggingTouchpad,
@@ -598,6 +697,7 @@ struct RemoteView: View {
                 }
             )
         )
+        #endif
         .frame(width: diameter, height: diameter)
         .onHover { hovering in
             isHoveringClickpad = hovering
@@ -642,7 +742,11 @@ struct RemoteView: View {
     // MARK: - Siri Remote 2-Column Button Matrix (Full Width)
 
     private var siriButtonMatrix: some View {
+        #if os(macOS)
         let buttonHeight: CGFloat = 46
+        #else
+        let buttonHeight: CGFloat = 52
+        #endif
         let vSpacing: CGFloat = 10
         let hSpacing: CGFloat = 12
         let rockerHeight: CGFloat = buttonHeight * 2 + vSpacing
@@ -723,7 +827,7 @@ struct RemoteView: View {
                     .onHover { hovering in
                         hoveredControl = hovering ? "volume_up" : (hoveredControl == "volume_up" ? nil : hoveredControl)
                     }
-                    .help("Volume Up (+)")
+                    .platformHelp("Volume Up (+)")
 
                     Rectangle()
                         .fill(Color.white.opacity(0.14))
@@ -748,7 +852,7 @@ struct RemoteView: View {
                     .onHover { hovering in
                         hoveredControl = hovering ? "volume_down" : (hoveredControl == "volume_down" ? nil : hoveredControl)
                     }
-                    .help("Volume Down (-)")
+                    .platformHelp("Volume Down (-)")
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: rockerHeight)
@@ -792,18 +896,24 @@ struct RemoteView: View {
         .onHover { hovering in
             hoveredControl = hovering ? hoverKey : (hoveredControl == hoverKey ? nil : hoveredControl)
         }
-        .help(label)
+        .platformHelp(label)
     }
 
     // MARK: - Skip 10s + Live Keyboard Utility Row
 
     private var remoteUtilityRow: some View {
         let hasInput = controller.currentCapabilities.contains(.inputSource)
+        #if os(macOS)
+        let utilityHeight: CGFloat = 38
+        #else
+        let utilityHeight: CGFloat = 44
+        #endif
         return HStack(spacing: hasInput ? 7 : 10) {
             smallPillButton(
                 symbol: "gobackward.10",
                 help: "Skip Back / Rewind",
                 width: hasInput ? 52 : 66,
+                height: utilityHeight,
                 highlighted: lastFeedback == "skip_backward"
             ) {
                 controller.sendCommand("skip_backward")
@@ -836,7 +946,7 @@ struct RemoteView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 38)
+                .frame(height: utilityHeight)
                 .background(showKeyboardBar ? Color.blue.opacity(0.45) : Color.white.opacity(0.09))
                 .clipShape(Capsule())
                 .overlay(
@@ -845,13 +955,14 @@ struct RemoteView: View {
                 )
             }
             .buttonStyle(.plain)
-            .help("Live Keyboard (K)")
+            .platformHelp("Live Keyboard (K)")
 
             if hasInput {
                 smallPillButton(
                     symbol: "rectangle.on.rectangle",
                     help: "Input / Source",
                     width: 48,
+                    height: utilityHeight,
                     highlighted: lastFeedback == "input_source"
                 ) {
                     controller.sendCommand("input_source")
@@ -863,6 +974,7 @@ struct RemoteView: View {
                 symbol: "goforward.10",
                 help: "Skip Forward / Fast Forward",
                 width: hasInput ? 52 : 66,
+                height: utilityHeight,
                 highlighted: lastFeedback == "skip_forward"
             ) {
                 controller.sendCommand("skip_forward")
@@ -875,6 +987,7 @@ struct RemoteView: View {
         symbol: String,
         help: String,
         width: CGFloat = 66,
+        height: CGFloat = 38,
         highlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
@@ -883,7 +996,7 @@ struct RemoteView: View {
         return Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
-                .frame(width: width, height: 38)
+                .frame(width: width, height: height)
                 .background(
                     highlighted
                         ? Color.white.opacity(0.24)
@@ -899,7 +1012,7 @@ struct RemoteView: View {
         .onHover { hovering in
             hoveredControl = hovering ? hoverKey : (hoveredControl == hoverKey ? nil : hoveredControl)
         }
-        .help(help)
+        .platformHelp(help)
     }
 
     // MARK: - Live Incremental Keyboard Bar
@@ -931,7 +1044,7 @@ struct RemoteView: View {
                     .foregroundColor(.secondary)
             }
             .buttonStyle(.plain)
-            .help("Clear Apple TV text field")
+            .platformHelp("Clear TV text field")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -984,7 +1097,11 @@ struct RemoteView: View {
                         .controlSize(.small)
                     }
                 }
+                #if os(macOS)
                 .frame(height: 220)
+                #else
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #endif
             } else {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
@@ -1019,11 +1136,17 @@ struct RemoteView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                #if os(macOS)
                 .frame(height: appsScrollHeight)
+                #else
+                .frame(maxHeight: .infinity)
+                .scrollDismissesKeyboard(.interactively)
+                #endif
             }
         }
     }
 
+    #if os(macOS)
     /// Computes a taller height for the Apps grid without affecting the Remote tab,
     /// capping the total Apps panel height at 50% of the active screen's height.
     private var appsScrollHeight: CGFloat {
@@ -1035,6 +1158,7 @@ struct RemoteView: View {
         let contentH = CGFloat(rowCount) * 74 + 8
         return min(max(240, contentH), maxScrollH)
     }
+    #endif
 
     // MARK: - Footer
 
@@ -1056,9 +1180,11 @@ struct RemoteView: View {
                 Spacer()
             }
 
+            #if os(macOS)
             Text("⌥⌘T")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundColor(.secondary.opacity(0.7))
+            #endif
         }
     }
 
@@ -1079,6 +1205,7 @@ struct RemoteView: View {
 
     private var devicePickerPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
+            #if os(macOS)
             HStack {
                 Text("Nearby TVs")
                     .font(.headline)
@@ -1095,6 +1222,7 @@ struct RemoteView: View {
                 .buttonStyle(.plain)
                 .disabled(controller.isScanning)
             }
+            #endif
 
             if controller.devices.isEmpty {
                 Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No TVs discovered yet.")
@@ -1167,7 +1295,7 @@ struct RemoteView: View {
                                             Button("Reconnect Now Playing") {
                                                 Task { await controller.reconnectAirPlay() }
                                             }
-                                            .buttonStyle(.link)
+                                            .platformLinkButton()
                                             .font(.caption2)
                                         }
                                     } else if !device.airplayPaired {
@@ -1175,14 +1303,13 @@ struct RemoteView: View {
                                             showDevicePicker = false
                                             Task { await controller.startPairing(device: device, target: .airplay) }
                                         }
-                                        .buttonStyle(.link)
+                                        .platformLinkButton()
                                         .font(.caption2)
                                     }
                                     Button("Unpair") {
                                         Task { await controller.unpair(device: device) }
                                     }
-                                    .buttonStyle(.link)
-                                    .foregroundColor(.red)
+                                    .platformLinkButton(color: .red)
                                     .font(.caption2)
                                 }
                             case .samsung:
@@ -1193,8 +1320,7 @@ struct RemoteView: View {
                                     Button("Unpair") {
                                         Task { await controller.unpair(device: device) }
                                     }
-                                    .buttonStyle(.link)
-                                    .foregroundColor(.red)
+                                    .platformLinkButton(color: .red)
                                     .font(.caption2)
                                 } else {
                                     Text("Tap Allow, then accept on TV")
@@ -1209,14 +1335,13 @@ struct RemoteView: View {
                                 Button(device.fireTVUseADB ? "Mode: ADB (Switch to PIN)" : "Mode: Native PIN (Switch to ADB)") {
                                     Task { await controller.toggleFireTVADBMode(for: device) }
                                 }
-                                .buttonStyle(.link)
+                                .platformLinkButton()
                                 .font(.caption2)
                                 if device.fireTVTokenSaved || device.androidTVPaired || device.fireTVUseADB {
                                     Button("Unpair") {
                                         Task { await controller.unpair(device: device) }
                                     }
-                                    .buttonStyle(.link)
-                                    .foregroundColor(.red)
+                                    .platformLinkButton(color: .red)
                                     .font(.caption2)
                                 }
                             case .lg:
@@ -1227,8 +1352,7 @@ struct RemoteView: View {
                                     Button("Unpair") {
                                         Task { await controller.unpair(device: device) }
                                     }
-                                    .buttonStyle(.link)
-                                    .foregroundColor(.red)
+                                    .platformLinkButton(color: .red)
                                     .font(.caption2)
                                 } else {
                                     Text("Tap Allow, then accept on TV")
@@ -1243,8 +1367,7 @@ struct RemoteView: View {
                                     Button("Unpair") {
                                         Task { await controller.unpair(device: device) }
                                     }
-                                    .buttonStyle(.link)
-                                    .foregroundColor(.red)
+                                    .platformLinkButton(color: .red)
                                     .font(.caption2)
                                 } else {
                                     Text("4-digit PIN pairing")
@@ -1259,8 +1382,7 @@ struct RemoteView: View {
                                     Button("Unpair") {
                                         Task { await controller.unpair(device: device) }
                                     }
-                                    .buttonStyle(.link)
-                                    .foregroundColor(.red)
+                                    .platformLinkButton(color: .red)
                                     .font(.caption2)
                                 } else {
                                     Text("4-digit PIN or Pre-Shared Key")
@@ -1281,6 +1403,11 @@ struct RemoteView: View {
                 TextField("Manual IP (any supported TV)", text: $manualIP)
                     .textFieldStyle(.roundedBorder)
                     .font(.caption)
+                    #if os(iOS)
+                    .keyboardType(.numbersAndPunctuation)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    #endif
                 Button("Find") {
                     Task { await controller.scanDevices(manualHost: manualIP) }
                 }
@@ -1288,8 +1415,12 @@ struct RemoteView: View {
                 .disabled(manualIP.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
+        #if os(macOS)
         .padding(12)
         .frame(width: 336)
+        #else
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #endif
     }
 
     // MARK: - Pairing / TV Authorization Sheet
@@ -1314,6 +1445,15 @@ struct RemoteView: View {
                     .multilineTextAlignment(.center)
                     .font(.system(size: 20, weight: .bold, design: .monospaced))
                     .frame(width: 140)
+                    #if os(iOS)
+                    .keyboardType(
+                        controller.pairingTarget == .androidTVPin || controller.pairingTarget == .sonyPin
+                            ? .asciiCapable
+                            : .numberPad
+                    )
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.characters)
+                    #endif
                     .onSubmit { submitPin() }
             } else {
                 HStack(spacing: 8) {
@@ -1348,7 +1488,11 @@ struct RemoteView: View {
             }
         }
         .padding(20)
+        #if os(macOS)
         .frame(width: 300)
+        #else
+        .frame(maxWidth: 360)
+        #endif
     }
 
     private func submitPin() {

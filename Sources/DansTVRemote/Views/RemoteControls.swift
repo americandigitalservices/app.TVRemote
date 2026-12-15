@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - Tap/Hold Pill Button (e.g. TV/Home + Hold for Control Center)
 
@@ -53,7 +52,7 @@ struct HoldActionPillButton: View {
                                     guard !Task.isCancelled else { return }
                                     await MainActor.run {
                                         didHold = true
-                                        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                                        PlatformHaptics.hold()
                                         onHold()
                                     }
                                 }
@@ -83,7 +82,7 @@ struct HoldActionPillButton: View {
             holdTask?.cancel()
             holdTask = nil
         }
-        .help(help)
+        .platformHelp(help)
     }
 }
 
@@ -95,6 +94,11 @@ struct PowerButton: View {
     let onSleep: () -> Void
 
     private let holdDuration: TimeInterval = 0.65
+    #if os(macOS)
+    private let diameter: CGFloat = 28
+    #else
+    private let diameter: CGFloat = 34
+    #endif
 
     @State private var isPressing = false
     @State private var isHovered = false
@@ -109,24 +113,24 @@ struct PowerButton: View {
         ZStack {
             Circle()
                 .fill(feedbackColor?.opacity(0.28) ?? Color.white.opacity(isPressing ? 0.18 : (isHovered ? 0.14 : 0.08)))
-                .frame(width: 28, height: 28)
+                .frame(width: diameter, height: diameter)
 
             Circle()
                 .trim(from: 0, to: holdProgress)
                 .stroke(Color.red.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .frame(width: 26, height: 26)
+                .frame(width: diameter - 2, height: diameter - 2)
 
             Image(systemName: "power")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: diameter > 30 ? 14 : 12, weight: .semibold))
                 .foregroundColor(iconColor)
         }
-        .frame(width: 28, height: 28)
+        .frame(width: diameter, height: diameter)
         .contentShape(Circle())
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in
-                    let hitRect = CGRect(x: -6, y: -6, width: 40, height: 40)
+                    let hitRect = CGRect(x: -6, y: -6, width: diameter + 12, height: diameter + 12)
                     let inside = hitRect.contains(value.location)
 
                     if !isPressing {
@@ -143,7 +147,7 @@ struct PowerButton: View {
                             guard !Task.isCancelled else { return }
                             await MainActor.run {
                                 didTriggerSleep = true
-                                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                                PlatformHaptics.hold()
                                 flash(.red)
                                 onSleep()
                             }
@@ -160,7 +164,7 @@ struct PowerButton: View {
                 .onEnded { value in
                     holdTask?.cancel()
                     holdTask = nil
-                    let hitRect = CGRect(x: -6, y: -6, width: 40, height: 40)
+                    let hitRect = CGRect(x: -6, y: -6, width: diameter + 12, height: diameter + 12)
                     let inside = hitRect.contains(value.location)
 
                     if isPressing && !didTriggerSleep && !draggedOutside && inside {
@@ -184,9 +188,9 @@ struct PowerButton: View {
         }
         .accessibilityElement()
         .accessibilityLabel("Power")
-        .accessibilityHint("Click to wake Apple TV, hold to sleep")
+        .accessibilityHint("Tap to wake TV, hold to sleep")
         .accessibilityAddTraits(.isButton)
-        .help("Power (Click = Wake, Hold = Sleep)")
+        .platformHelp("Power (Click = Wake, Hold = Sleep)")
     }
 
     private var iconColor: Color {
