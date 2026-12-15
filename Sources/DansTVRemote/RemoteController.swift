@@ -32,11 +32,31 @@ enum PairingTarget: Equatable {
     case samsungAllow
     case fireTVPin
     case fireTVADB
+    case lgAccept
+    case androidTVPin
+    case androidTVADB
+    case vizioPin
+    case sonyPin
 
     var requiresPinInput: Bool {
         switch self {
-        case .companion, .airplay, .fireTVPin: return true
-        case .samsungAllow, .fireTVADB: return false
+        case .companion, .airplay, .fireTVPin, .androidTVPin, .vizioPin, .sonyPin: return true
+        case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB: return false
+        }
+    }
+
+    var pinPlaceholder: String {
+        switch self {
+        case .androidTVPin: return "A1B2C3"
+        case .sonyPin: return "0000"
+        default: return "0000"
+        }
+    }
+
+    var minPinLength: Int {
+        switch self {
+        case .androidTVPin: return 6
+        default: return 4
         }
     }
 
@@ -46,6 +66,10 @@ enum PairingTarget: Equatable {
         case .airplay: return "airplayvideo"
         case .samsungAllow: return "tv.fill"
         case .fireTVPin, .fireTVADB: return "flame.fill"
+        case .lgAccept: return "sparkles.tv.fill"
+        case .androidTVPin, .androidTVADB: return "display"
+        case .vizioPin: return "tv.and.mediabox.fill"
+        case .sonyPin: return "tv.inset.filled"
         }
     }
 
@@ -56,6 +80,11 @@ enum PairingTarget: Equatable {
         case .samsungAllow: return "Allow on Samsung TV"
         case .fireTVPin: return "Pair Amazon Fire TV"
         case .fireTVADB: return "Authorize Fire TV (ADB)"
+        case .lgAccept: return "Accept on LG webOS TV"
+        case .androidTVPin: return "Pair Android / Google TV"
+        case .androidTVADB: return "Authorize Google TV (ADB)"
+        case .vizioPin: return "Pair Vizio SmartCast TV"
+        case .sonyPin: return "Pair Sony Bravia TV"
         }
     }
 
@@ -71,6 +100,16 @@ enum PairingTarget: Equatable {
             return "Enter the 4-digit PIN displayed on your Fire TV screen."
         case .fireTVADB:
             return "Check \"Always allow from this computer\" and select OK on your Fire TV screen."
+        case .lgAccept:
+            return "Use your LG Magic Remote to click \"Yes\" / \"Accept\" on the TV prompt. Your client key will be saved."
+        case .androidTVPin:
+            return "Enter the 6-character hex code (0–9, A–F) shown on your Android / Google TV."
+        case .androidTVADB:
+            return "Check \"Always allow from this computer\" and select OK on your Google TV screen."
+        case .vizioPin:
+            return "Enter the 4-digit PIN shown at the top of your Vizio TV screen."
+        case .sonyPin:
+            return "Enter the 4-digit PIN displayed on your Sony Bravia TV (or your TV's Pre-Shared Key)."
         }
     }
 }
@@ -112,12 +151,20 @@ final class RemoteController: ObservableObject {
     private var samsungClient: SamsungTVClient?
     private var rokuClient: RokuTVClient?
     private var fireTVClient: FireTVClient?
+    private var lgClient: LGTVClient?
+    private var androidTVClient: AndroidTVClient?
+    private var vizioClient: VizioTVClient?
+    private var sonyClient: SonyBraviaClient?
 
     // In-progress pairing clients
     private var pairingCompanionClient: CompanionClient?
     private var pairingAirPlayClient: AirPlayMRPClient?
     private var pairingSamsungClient: SamsungTVClient?
     private var pairingFireTVClient: FireTVClient?
+    private var pairingLGClient: LGTVClient?
+    private var pairingAndroidTVClient: AndroidTVClient?
+    private var pairingVizioClient: VizioTVClient?
+    private var pairingSonyClient: SonyBraviaClient?
 
     private var nowPlayingTicker: Task<Void, Never>?
     private var isReconnectingCompanion = false
@@ -175,16 +222,24 @@ final class RemoteController: ObservableObject {
         let ap = airplayClient
         let sam = samsungClient
         let fire = fireTVClient
+        let lg = lgClient
+        let andr = androidTVClient
         companionClient = nil
         airplayClient = nil
         samsungClient = nil
         rokuClient = nil
         fireTVClient = nil
+        lgClient = nil
+        androidTVClient = nil
+        vizioClient = nil
+        sonyClient = nil
         Task {
             await comp?.disconnect()
             await ap?.disconnect()
             await sam?.disconnect()
             await fire?.disconnect()
+            await lg?.disconnect()
+            await andr?.disconnect()
         }
     }
 
@@ -303,11 +358,15 @@ final class RemoteController: ObservableObject {
                 companionPort: ep.companionPort,
                 airplayPort: ep.airplayPort,
                 servicePort: ep.servicePort,
-                macAddress: ep.macAddress ?? stored?.samsungMac,
+                macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.lgMac ?? stored?.sonyMac,
                 companionPaired: stored?.companion != nil,
                 airplayPaired: stored?.airplay != nil,
                 samsungTokenSaved: stored?.samsungToken != nil,
                 fireTVTokenSaved: stored?.fireTVClientToken != nil,
+                lgClientKeySaved: stored?.lgClientKey != nil,
+                androidTVPaired: stored?.androidTVPaired == true,
+                vizioTokenSaved: stored?.vizioAuthToken != nil,
+                sonyPaired: (stored?.sonyCookie != nil || stored?.sonyPSK != nil),
                 adbAvailable: ep.adbAvailable,
                 fireTVUseADB: defaultFireADB,
                 connected: connectedDevice?.id == ep.deviceId
@@ -347,6 +406,14 @@ final class RemoteController: ObservableObject {
                 return
             case .fireTV:
                 resolvedTarget = device.fireTVUseADB ? .fireTVADB : .fireTVPin
+            case .lg:
+                resolvedTarget = .lgAccept
+            case .androidTV:
+                resolvedTarget = device.fireTVUseADB ? .androidTVADB : .androidTVPin
+            case .vizio:
+                resolvedTarget = .vizioPin
+            case .sony:
+                resolvedTarget = .sonyPin
             }
         }
 
@@ -372,6 +439,22 @@ final class RemoteController: ObservableObject {
                 pairingFireTVClient = client
             case .fireTVADB:
                 await pairFireTVADBInteractive(device: device)
+            case .lgAccept:
+                await pairLGInteractive(device: device)
+            case .androidTVPin:
+                let client = AndroidTVClient(host: device.address, remotePort: device.servicePort > 0 ? device.servicePort : 6466)
+                try await client.startPairing()
+                pairingAndroidTVClient = client
+            case .androidTVADB:
+                await pairAndroidTVADBInteractive(device: device)
+            case .vizioPin:
+                let client = VizioTVClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 7345)
+                try await client.startPairing()
+                pairingVizioClient = client
+            case .sonyPin:
+                let client = SonyBraviaClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 80)
+                try await client.startPairing()
+                pairingSonyClient = client
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -437,6 +520,59 @@ final class RemoteController: ObservableObject {
         }
     }
 
+    private func pairLGInteractive(device: TVDevice) async {
+        let client = LGTVClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 3001)
+        pairingLGClient = client
+        do {
+            let key = try await client.connect(clientKey: nil, timeoutSeconds: 30.0)
+            guard pairingLGClient != nil else {
+                await client.disconnect()
+                return
+            }
+            pairingLGClient = nil
+            var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+            stored.platform = .lg
+            stored.lgClientKey = key.isEmpty ? "accepted" : key
+            if let mac = device.macAddress { stored.lgMac = mac }
+            store.setCredentials(stored, for: device.id)
+
+            isPairingInProgress = false
+            pairingDevice = nil
+            await finalizeLGConnection(client: client, device: device)
+        } catch {
+            pairingLGClient = nil
+            errorMessage = error.localizedDescription
+            isPairingInProgress = false
+            pairingDevice = nil
+        }
+    }
+
+    private func pairAndroidTVADBInteractive(device: TVDevice) async {
+        let client = AndroidTVClient(host: device.address, remotePort: device.servicePort > 0 ? device.servicePort : 6466)
+        pairingAndroidTVClient = client
+        do {
+            try await client.connectADB()
+            guard pairingAndroidTVClient != nil else {
+                await client.disconnect()
+                return
+            }
+            pairingAndroidTVClient = nil
+            var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+            stored.platform = .androidTV
+            stored.fireTVUseADB = true
+            store.setCredentials(stored, for: device.id)
+
+            isPairingInProgress = false
+            pairingDevice = nil
+            await finalizeAndroidTVConnection(client: client, device: device, adbMode: true)
+        } catch {
+            pairingAndroidTVClient = nil
+            errorMessage = error.localizedDescription
+            isPairingInProgress = false
+            pairingDevice = nil
+        }
+    }
+
     func finishPairing(pin: String) async {
         guard let device = pairingDevice else { return }
         isSubmittingPin = true
@@ -491,7 +627,55 @@ final class RemoteController: ObservableObject {
                 statusMessage = "Paired with \(device.name)"
                 await finalizeFireTVConnection(client: client, device: device, adbMode: false)
 
-            case .samsungAllow, .fireTVADB:
+            case .androidTVPin:
+                guard let client = pairingAndroidTVClient else { return }
+                try await client.finishPairing(pin: pin)
+                pairingAndroidTVClient = nil
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .androidTV
+                stored.androidTVPaired = true
+                stored.fireTVUseADB = false
+                store.setCredentials(stored, for: device.id)
+                refreshDeviceFlags()
+
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                await connect(device: device)
+
+            case .vizioPin:
+                guard let client = pairingVizioClient else { return }
+                let token = try await client.finishPairing(pin: pin)
+                pairingVizioClient = nil
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .vizio
+                stored.vizioAuthToken = token
+                store.setCredentials(stored, for: device.id)
+                refreshDeviceFlags()
+
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                await finalizeVizioConnection(client: client, device: device)
+
+            case .sonyPin:
+                guard let client = pairingSonyClient else { return }
+                let (cookie, psk) = try await client.finishPairing(pin: pin)
+                pairingSonyClient = nil
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .sony
+                stored.sonyCookie = cookie
+                stored.sonyPSK = psk
+                if let mac = device.macAddress { stored.sonyMac = mac }
+                store.setCredentials(stored, for: device.id)
+                refreshDeviceFlags()
+
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                await finalizeSonyConnection(client: client, device: device)
+
+            case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB:
                 break
             }
         } catch {
@@ -504,15 +688,23 @@ final class RemoteController: ObservableObject {
         let ap = pairingAirPlayClient
         let sam = pairingSamsungClient
         let fire = pairingFireTVClient
+        let lg = pairingLGClient
+        let andr = pairingAndroidTVClient
         pairingCompanionClient = nil
         pairingAirPlayClient = nil
         pairingSamsungClient = nil
         pairingFireTVClient = nil
+        pairingLGClient = nil
+        pairingAndroidTVClient = nil
+        pairingVizioClient = nil
+        pairingSonyClient = nil
         Task {
             await comp?.disconnect()
             await ap?.disconnect()
             await sam?.disconnect()
             await fire?.disconnect()
+            await lg?.disconnect()
+            await andr?.disconnect()
         }
         isPairingInProgress = false
         pairingDevice = nil
@@ -528,9 +720,9 @@ final class RemoteController: ObservableObject {
     }
 
     func toggleFireTVADBMode(for device: TVDevice) async {
-        guard device.platform == .fireTV else { return }
+        guard device.platform == .fireTV || device.platform == .androidTV else { return }
         var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
-        stored.platform = .fireTV
+        stored.platform = device.platform
         let nextADB = !(stored.fireTVUseADB ?? device.fireTVUseADB)
         stored.fireTVUseADB = nextADB
         store.setCredentials(stored, for: device.id)
@@ -552,10 +744,14 @@ final class RemoteController: ObservableObject {
             copy.airplayPaired = stored?.airplay != nil
             copy.samsungTokenSaved = stored?.samsungToken != nil
             copy.fireTVTokenSaved = stored?.fireTVClientToken != nil
+            copy.lgClientKeySaved = stored?.lgClientKey != nil
+            copy.androidTVPaired = stored?.androidTVPaired == true
+            copy.vizioTokenSaved = stored?.vizioAuthToken != nil
+            copy.sonyPaired = (stored?.sonyCookie != nil || stored?.sonyPSK != nil)
             if let adbPref = stored?.fireTVUseADB {
                 copy.fireTVUseADB = adbPref
             }
-            if copy.macAddress == nil, let mac = stored?.samsungMac {
+            if copy.macAddress == nil, let mac = stored?.samsungMac ?? stored?.lgMac ?? stored?.sonyMac {
                 copy.macAddress = mac
             }
             copy.connected = connectedDevice?.id == dev.id
@@ -579,6 +775,14 @@ final class RemoteController: ObservableObject {
             await connectRoku(device: device)
         case .fireTV:
             await connectFireTV(device: device)
+        case .lg:
+            await connectLG(device: device)
+        case .androidTV:
+            await connectAndroidTV(device: device)
+        case .vizio:
+            await connectVizio(device: device)
+        case .sony:
+            await connectSony(device: device)
         }
     }
 
@@ -736,6 +940,142 @@ final class RemoteController: ObservableObject {
         }
     }
 
+    private func connectLG(device: TVDevice) async {
+        let stored = store.credentials(for: device.id)
+        guard let key = stored?.lgClientKey else {
+            await startPairing(device: device, target: .lgAccept)
+            return
+        }
+        await disconnect()
+        isConnecting = true
+        defer { isConnecting = false }
+        statusMessage = "Connecting to \(device.name)..."
+        let client = LGTVClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 3001)
+        do {
+            let newKey = try await client.connect(clientKey: key == "accepted" ? nil : key, timeoutSeconds: 15.0)
+            if !newKey.isEmpty && newKey != key {
+                var updated = stored ?? StoredDeviceCredentials()
+                updated.platform = .lg
+                updated.lgClientKey = newKey
+                if let mac = device.macAddress { updated.lgMac = mac }
+                store.setCredentials(updated, for: device.id)
+            }
+            await finalizeLGConnection(client: client, device: device)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func finalizeLGConnection(client: LGTVClient, device: TVDevice) async {
+        await disconnect()
+        await client.setDisconnectHandler { [weak self] in
+            Task { @MainActor in
+                guard let self, self.connectedDevice?.id == device.id else { return }
+                self.statusMessage = "LG TV disconnected — tap a button to reconnect"
+            }
+        }
+        self.lgClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+        Task { await fetchApps() }
+    }
+
+    private func connectAndroidTV(device: TVDevice) async {
+        let stored = store.credentials(for: device.id)
+        let useADB = stored?.fireTVUseADB ?? device.fireTVUseADB
+
+        if useADB {
+            await disconnect()
+            isConnecting = true
+            defer { isConnecting = false }
+            statusMessage = "Connecting to \(device.name) (ADB)..."
+            let client = AndroidTVClient(host: device.address, remotePort: device.servicePort > 0 ? device.servicePort : 6466)
+            do {
+                try await client.connectADB()
+                await finalizeAndroidTVConnection(client: client, device: device, adbMode: true)
+            } catch ADBError.authorizationPending {
+                await startPairing(device: device, target: .androidTVADB)
+            } catch {
+                errorMessage = "Google TV ADB connect failed: \(error.localizedDescription)"
+            }
+            return
+        }
+
+        guard stored?.androidTVPaired == true else {
+            await startPairing(device: device, target: .androidTVPin)
+            return
+        }
+        await disconnect()
+        isConnecting = true
+        defer { isConnecting = false }
+        statusMessage = "Connecting to \(device.name)..."
+        let client = AndroidTVClient(host: device.address, remotePort: device.servicePort > 0 ? device.servicePort : 6466)
+        do {
+            try await client.connectRemote()
+            await finalizeAndroidTVConnection(client: client, device: device, adbMode: false)
+        } catch {
+            errorMessage = "Google TV connect failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func finalizeAndroidTVConnection(client: AndroidTVClient, device: TVDevice, adbMode: Bool) async {
+        await disconnect()
+        self.androidTVClient = client
+        var active = device
+        active.fireTVUseADB = adbMode
+        self.connectedDevice = active
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = adbMode ? "Connected to \(device.name) (ADB)" : "Connected to \(device.name)"
+        Task { await fetchApps() }
+        if adbMode {
+            startAndroidTVNowPlayingTicker()
+        }
+    }
+
+    private func connectVizio(device: TVDevice) async {
+        guard let token = store.credentials(for: device.id)?.vizioAuthToken else {
+            await startPairing(device: device, target: .vizioPin)
+            return
+        }
+        let client = VizioTVClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 7345)
+        await client.setAuthToken(token)
+        await finalizeVizioConnection(client: client, device: device)
+    }
+
+    private func finalizeVizioConnection(client: VizioTVClient, device: TVDevice) async {
+        await disconnect()
+        self.vizioClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+        Task { await fetchApps() }
+    }
+
+    private func connectSony(device: TVDevice) async {
+        let stored = store.credentials(for: device.id)
+        guard stored?.sonyCookie != nil || stored?.sonyPSK != nil else {
+            await startPairing(device: device, target: .sonyPin)
+            return
+        }
+        let client = SonyBraviaClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 80)
+        await client.configureAuth(cookie: stored?.sonyCookie, psk: stored?.sonyPSK)
+        await finalizeSonyConnection(client: client, device: device)
+    }
+
+    private func finalizeSonyConnection(client: SonyBraviaClient, device: TVDevice) async {
+        await disconnect()
+        self.sonyClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+        Task { await fetchApps() }
+    }
+
     func reconnectAirPlay() async {
         guard let device = connectedDevice,
               device.platform == .appleTV,
@@ -847,11 +1187,17 @@ final class RemoteController: ObservableObject {
         await airplayClient?.disconnect()
         await samsungClient?.disconnect()
         await fireTVClient?.disconnect()
+        await lgClient?.disconnect()
+        await androidTVClient?.disconnect()
         companionClient = nil
         airplayClient = nil
         samsungClient = nil
         rokuClient = nil
         fireTVClient = nil
+        lgClient = nil
+        androidTVClient = nil
+        vizioClient = nil
+        sonyClient = nil
         connectedDevice = nil
         isAirPlayConnected = false
         isKeyboardFocusedOnTV = false
@@ -896,6 +1242,20 @@ final class RemoteController: ObservableObject {
             while !Task.isCancelled {
                 guard let self, let fire = self.fireTVClient else { break }
                 let snapshot = await fire.fetchNowPlaying()
+                await MainActor.run {
+                    self.nowPlaying = snapshot
+                }
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+            }
+        }
+    }
+
+    private func startAndroidTVNowPlayingTicker() {
+        nowPlayingTicker?.cancel()
+        nowPlayingTicker = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let andr = self.androidTVClient else { break }
+                let snapshot = await andr.fetchNowPlaying()
                 await MainActor.run {
                     self.nowPlaying = snapshot
                 }
@@ -1097,6 +1457,65 @@ final class RemoteController: ObservableObject {
                     if action == "turn_off" { statusMessage = "Sleeping \(device.name)..." }
                 } catch {
                     errorMessage = "Fire TV command failed: \(error.localizedDescription)"
+                }
+            }
+
+        case .lg:
+            if action == "turn_on" {
+                if let mac = device.macAddress ?? store.credentials(for: device.id)?.lgMac {
+                    SamsungTVClient.sendWakeOnLAN(macAddress: mac, host: device.address)
+                    statusMessage = "Sent Wake-on-LAN to \(device.name)"
+                }
+                return
+            }
+            Task {
+                guard let lg = lgClient else { return }
+                do {
+                    try await lg.sendCommand(action)
+                    if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                } catch {
+                    errorMessage = "LG command failed: \(error.localizedDescription)"
+                }
+            }
+
+        case .androidTV:
+            Task {
+                guard let andr = androidTVClient else { return }
+                do {
+                    try await andr.sendCommand(action)
+                    if action == "turn_on" { statusMessage = "Waking \(device.name)..." }
+                    if action == "turn_off" { statusMessage = "Sleeping \(device.name)..." }
+                } catch {
+                    errorMessage = "Google TV command failed: \(error.localizedDescription)"
+                }
+            }
+
+        case .vizio:
+            Task {
+                guard let vizio = vizioClient else { return }
+                do {
+                    try await vizio.sendCommand(action)
+                    if action == "turn_on" { statusMessage = "Powering on \(device.name)..." }
+                    if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                } catch {
+                    errorMessage = "Vizio command failed: \(error.localizedDescription)"
+                }
+            }
+
+        case .sony:
+            if action == "turn_on" {
+                if let mac = device.macAddress ?? store.credentials(for: device.id)?.sonyMac {
+                    SamsungTVClient.sendWakeOnLAN(macAddress: mac, host: device.address)
+                }
+            }
+            Task {
+                guard let sony = sonyClient else { return }
+                do {
+                    try await sony.sendCommand(action)
+                    if action == "turn_on" { statusMessage = "Powering on \(device.name)..." }
+                    if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                } catch {
+                    errorMessage = "Sony command failed: \(error.localizedDescription)"
                 }
             }
         }
@@ -1489,6 +1908,37 @@ final class RemoteController: ObservableObject {
                     try? await fire.sendText(newText)
                 }
             }
+        case .lg:
+            let prev = liveTextLastSent
+            liveTextLastSent = newText
+            Task {
+                guard let lg = lgClient else { return }
+                if newText.hasPrefix(prev) {
+                    let added = String(newText.dropFirst(prev.count))
+                    if !added.isEmpty { try? await lg.sendText(added) }
+                } else if prev.hasPrefix(newText) {
+                    let removedCount = prev.count - newText.count
+                    if removedCount > 0 { try? await lg.sendBackspace(count: removedCount) }
+                } else {
+                    if !prev.isEmpty { try? await lg.sendBackspace(count: prev.count) }
+                    if !newText.isEmpty { try? await lg.sendText(newText) }
+                }
+            }
+        case .androidTV:
+            let prev = liveTextLastSent
+            liveTextLastSent = newText
+            Task {
+                guard let andr = androidTVClient else { return }
+                if newText.hasPrefix(prev) {
+                    let added = String(newText.dropFirst(prev.count))
+                    if !added.isEmpty { try? await andr.sendText(added) }
+                } else if prev.hasPrefix(newText) {
+                    let removedCount = prev.count - newText.count
+                    for _ in 0..<removedCount { try? await andr.sendBackspace() }
+                }
+            }
+        case .vizio, .sony:
+            liveTextLastSent = newText
         }
     }
 
@@ -1527,6 +1977,20 @@ final class RemoteController: ObservableObject {
                 for _ in 0..<max(prevLen, 1) { try? await fire.sendBackspace() }
                 statusMessage = "Cleared text"
             }
+        case .lg:
+            Task {
+                guard let lg = lgClient else { return }
+                try? await lg.sendBackspace(count: max(prevLen, 1))
+                statusMessage = "Cleared text"
+            }
+        case .androidTV:
+            Task {
+                guard let andr = androidTVClient else { return }
+                for _ in 0..<max(prevLen, 1) { try? await andr.sendBackspace() }
+                statusMessage = "Cleared text"
+            }
+        case .vizio, .sony:
+            statusMessage = "Cleared text"
         }
     }
 
@@ -1549,6 +2013,18 @@ final class RemoteController: ObservableObject {
         case .fireTV:
             guard let fire = fireTVClient else { return }
             list = await fire.fetchApps()
+        case .lg:
+            guard let lg = lgClient else { return }
+            list = await lg.fetchApps()
+        case .androidTV:
+            guard let andr = androidTVClient else { return }
+            list = await andr.fetchApps()
+        case .vizio:
+            guard let vizio = vizioClient else { return }
+            list = await vizio.fetchApps()
+        case .sony:
+            guard let sony = sonyClient else { return }
+            list = await sony.fetchApps()
         }
 
         if let savedOrder = store.appOrder(for: device.id), !savedOrder.isEmpty {
@@ -1593,6 +2069,18 @@ final class RemoteController: ObservableObject {
                 case .fireTV:
                     guard let fire = fireTVClient else { return }
                     try await fire.launchApp(packageName: app.id)
+                case .lg:
+                    guard let lg = lgClient else { return }
+                    try await lg.launchApp(appId: app.id)
+                case .androidTV:
+                    guard let andr = androidTVClient else { return }
+                    try await andr.launchApp(id: app.id)
+                case .vizio:
+                    guard let vizio = vizioClient else { return }
+                    try await vizio.launchApp(id: app.id)
+                case .sony:
+                    guard let sony = sonyClient else { return }
+                    try await sony.launchApp(uri: app.id)
                 }
                 statusMessage = "Launched \(app.name)"
             } catch {

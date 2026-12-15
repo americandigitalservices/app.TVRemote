@@ -65,24 +65,39 @@ final class DeviceDiscovery {
         return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// Probes a single host across Apple TV, Samsung Tizen, Roku ECP, and Amazon Fire TV concurrently.
+    /// Probes a single host across all 8 supported TV platforms concurrently.
     private static func probeHost(
         _ host: String,
         ssdpLocations: Set<String>,
         explicit: Bool
     ) async -> [DiscoveredEndpoint] {
-        let timeout: TimeInterval = explicit ? 2.5 : 1.6
+        let timeout: TimeInterval = explicit ? 2.5 : 1.5
         async let appleTask = probeAppleTV(host: host, timeoutSeconds: timeout)
         async let samsungTask = probeSamsung(host: host, timeoutSeconds: timeout)
         async let rokuTask = probeRoku(host: host, timeoutSeconds: timeout)
+        async let lgTask = probeLG(host: host, ssdpLocations: ssdpLocations, timeoutSeconds: timeout)
+        async let vizioTask = probeVizio(host: host, timeoutSeconds: timeout)
+        async let sonyTask = probeSony(host: host, timeoutSeconds: timeout)
+        async let androidTask = probeAndroidTV(host: host, timeoutSeconds: timeout)
 
-        let (apple, samsung, roku) = await (appleTask, samsungTask, rokuTask)
+        let (apple, samsung, roku, lg, vizio, sony, android) = await (
+            appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask
+        )
+
         var found: [DiscoveredEndpoint] = []
         if let apple { found.append(apple) }
         if let samsung { found.append(samsung) }
         if let roku { found.append(roku) }
+        if let lg { found.append(lg) }
+        if let vizio { found.append(vizio) }
+        // Modern Sony Bravia TVs also run Google TV (:6466); prefer Sony JSON-RPC when available to avoid duplicate rows
+        if let sony {
+            found.append(sony)
+        } else if let android {
+            found.append(android)
+        }
 
-        // Avoid misclassifying a Samsung TV's auxiliary :8080 server or an Apple TV as a Fire TV
+        // Only probe Fire TV if this IP wasn't already identified as another TV brand
         if found.isEmpty {
             if let fire = await probeFireTV(host: host, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) {
                 found.append(fire)
@@ -154,6 +169,113 @@ final class DeviceDiscovery {
             airplayPort: 0,
             servicePort: 8060,
             macAddress: nil,
+            adbAvailable: false
+        )
+    }
+
+    private static func probeLG(
+        host: String,
+        ssdpLocations: Set<String>,
+        timeoutSeconds: TimeInterval
+    ) async -> DiscoveredEndpoint? {
+        // Check SSDP UPnP XML first for real LG friendly name & model
+        for loc in ssdpLocations {
+            guard let url = URL(string: loc) else { continue }
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = timeoutSeconds
+            let sess = URLSession(configuration: config)
+            defer { sess.invalidateAndCancel() }
+            if let (data, resp) = try? await sess.data(from: url),
+               let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                let text = String(decoding: data, as: UTF8.self)
+                if let info = LGTVClient.parseSSDPDescriptionXML(text, host: host) {
+                    return DiscoveredEndpoint(
+                        name: info.name,
+                        host: host,
+                        platform: .lg,
+                        model: info.modelName,
+                        os: info.os,
+                        deviceId: info.id,
+                        companionPort: 0,
+                        airplayPort: 0,
+                        servicePort: info.port,
+                        macAddress: info.macAddress,
+                        adbAvailable: false
+                    )
+                }
+            }
+        }
+        if let info = await LGTVClient.probePorts(host: host, timeoutSeconds: min(0.9, timeoutSeconds)) {
+            return DiscoveredEndpoint(
+                name: info.name,
+                host: host,
+                platform: .lg,
+                model: info.modelName,
+                os: info.os,
+                deviceId: info.id,
+                companionPort: 0,
+                airplayPort: 0,
+                servicePort: info.port,
+                macAddress: info.macAddress,
+                adbAvailable: false
+            )
+        }
+        return nil
+    }
+
+    private static func probeAndroidTV(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
+        guard let info = await AndroidTVClient.probeDeviceInfo(host: host, timeoutSeconds: min(1.0, timeoutSeconds)) else {
+            return nil
+        }
+        return DiscoveredEndpoint(
+            name: info.name,
+            host: host,
+            platform: .androidTV,
+            model: info.model,
+            os: info.os,
+            deviceId: info.id,
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: info.remotePort,
+            macAddress: nil,
+            adbAvailable: info.adbAvailable
+        )
+    }
+
+    private static func probeVizio(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
+        guard let info = await VizioTVClient.probeDeviceInfo(host: host, timeoutSeconds: min(1.2, timeoutSeconds)) else {
+            return nil
+        }
+        return DiscoveredEndpoint(
+            name: info.name,
+            host: host,
+            platform: .vizio,
+            model: info.modelName,
+            os: "SmartCast",
+            deviceId: info.id,
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: info.port,
+            macAddress: nil,
+            adbAvailable: false
+        )
+    }
+
+    private static func probeSony(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
+        guard let info = await SonyBraviaClient.probeDeviceInfo(host: host, port: 80, timeoutSeconds: min(1.2, timeoutSeconds)) else {
+            return nil
+        }
+        return DiscoveredEndpoint(
+            name: info.name,
+            host: host,
+            platform: .sony,
+            model: info.model,
+            os: "Bravia",
+            deviceId: info.id,
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: 80,
+            macAddress: info.macAddress,
             adbAvailable: false
         )
     }
@@ -250,7 +372,7 @@ final class DeviceDiscovery {
             let effectiveLimit = (getrlimit(RLIMIT_NOFILE, &lim) == 0) ? Int(lim.rlim_cur) : 256
             let batchSize = effectiveLimit >= 512 ? 254 : 96
 
-            let ports: [UInt16] = [8001, 8060, 8080, 7000, 5555]
+            let ports: [UInt16] = [8001, 8060, 3001, 3000, 6466, 7345, 8080, 7000, 5555]
             var targets: [(ip: String, port: UInt16)] = []
             targets.reserveCapacity(prefixes.count * 254 * ports.count)
             for port in ports {
@@ -303,7 +425,7 @@ final class DeviceDiscovery {
                 }
 
                 if !pfds.isEmpty {
-                    let deadlineMs = DispatchTime.now().uptimeNanoseconds / 1_000_000 + 450
+                    let deadlineMs = DispatchTime.now().uptimeNanoseconds / 1_000_000 + 320
                     var pending = pfds.count
                     while pending > 0 {
                         let nowMs = DispatchTime.now().uptimeNanoseconds / 1_000_000
@@ -422,6 +544,7 @@ final class DeviceDiscovery {
             let targets = [
                 "roku:ecp",
                 "urn:samsung.com:device:RemoteControlReceiver:1",
+                "urn:lge-com:service:webos-second-screen:1",
                 "urn:dial-multiscreen-org:service:dial:1",
                 "ssdp:all",
             ]
@@ -488,6 +611,8 @@ private final class BonjourResolver: NSObject, NetServiceBrowserDelegate, NetSer
     private let airplayBrowser = NetServiceBrowser()
     private let companionBrowser = NetServiceBrowser()
     private let fireTVBrowser = NetServiceBrowser()
+    private let androidTVBrowser = NetServiceBrowser()
+    private let vizioBrowser = NetServiceBrowser()
     private var services: [NetService] = []
     private var resolvedHosts = Set<String>()
     private let timeout: TimeInterval
@@ -504,9 +629,13 @@ private final class BonjourResolver: NSObject, NetServiceBrowserDelegate, NetSer
             self.airplayBrowser.delegate = self
             self.companionBrowser.delegate = self
             self.fireTVBrowser.delegate = self
+            self.androidTVBrowser.delegate = self
+            self.vizioBrowser.delegate = self
             self.airplayBrowser.searchForServices(ofType: "_airplay._tcp.", inDomain: "local.")
             self.companionBrowser.searchForServices(ofType: "_companion-link._tcp.", inDomain: "local.")
             self.fireTVBrowser.searchForServices(ofType: "_amzn-wplay._tcp.", inDomain: "local.")
+            self.androidTVBrowser.searchForServices(ofType: "_androidtvremote2._tcp.", inDomain: "local.")
+            self.vizioBrowser.searchForServices(ofType: "_viziocast._tcp.", inDomain: "local.")
             DispatchQueue.main.asyncAfter(deadline: .now() + self.timeout) {
                 self.finish()
             }
@@ -519,6 +648,8 @@ private final class BonjourResolver: NSObject, NetServiceBrowserDelegate, NetSer
         airplayBrowser.stop()
         companionBrowser.stop()
         fireTVBrowser.stop()
+        androidTVBrowser.stop()
+        vizioBrowser.stop()
         services.forEach { $0.stop() }
         completion(resolvedHosts)
     }

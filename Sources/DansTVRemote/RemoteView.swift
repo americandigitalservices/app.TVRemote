@@ -324,7 +324,7 @@ struct RemoteView: View {
 
                     Spacer()
 
-                    if dev.platform == .fireTV && dev.adbAvailable && !dev.fireTVUseADB {
+                    if (dev.platform == .fireTV || dev.platform == .androidTV) && dev.adbAvailable && !dev.fireTVUseADB {
                         Button("ADB") {
                             Task { await controller.toggleFireTVADBMode(for: dev) }
                         }
@@ -1057,6 +1057,10 @@ struct RemoteView: View {
         case .samsung: return Color(red: 0.30, green: 0.62, blue: 1.0)
         case .roku: return Color(red: 0.68, green: 0.42, blue: 1.0)
         case .fireTV: return Color(red: 1.0, green: 0.56, blue: 0.18)
+        case .lg: return Color(red: 0.94, green: 0.25, blue: 0.45)
+        case .androidTV: return Color(red: 0.22, green: 0.80, blue: 0.66)
+        case .vizio: return Color(red: 0.95, green: 0.76, blue: 0.25)
+        case .sony: return Color(red: 0.58, green: 0.68, blue: 0.98)
         }
     }
 
@@ -1127,7 +1131,7 @@ struct RemoteView: View {
                                 .controlSize(.small)
                                 .buttonStyle(.borderedProminent)
                             } else {
-                                Button(device.platform == .samsung ? "Allow" : "Pair") {
+                                Button(device.platform == .samsung || device.platform == .lg ? "Allow" : "Pair") {
                                     showDevicePicker = false
                                     Task { await controller.startPairing(device: device) }
                                 }
@@ -1188,19 +1192,67 @@ struct RemoteView: View {
                                 Label("Ready (No PIN needed)", systemImage: "checkmark.circle.fill")
                                     .font(.caption2)
                                     .foregroundColor(.green.opacity(0.9))
-                            case .fireTV:
+                            case .fireTV, .androidTV:
                                 Button(device.fireTVUseADB ? "Mode: ADB (Switch to PIN)" : "Mode: Native PIN (Switch to ADB)") {
                                     Task { await controller.toggleFireTVADBMode(for: device) }
                                 }
                                 .buttonStyle(.link)
                                 .font(.caption2)
-                                if device.fireTVTokenSaved || device.fireTVUseADB {
+                                if device.fireTVTokenSaved || device.androidTVPaired || device.fireTVUseADB {
                                     Button("Unpair") {
                                         Task { await controller.unpair(device: device) }
                                     }
                                     .buttonStyle(.link)
                                     .foregroundColor(.red)
                                     .font(.caption2)
+                                }
+                            case .lg:
+                                if device.lgClientKeySaved {
+                                    Label("Authorized", systemImage: "checkmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
+                                    }
+                                    .buttonStyle(.link)
+                                    .foregroundColor(.red)
+                                    .font(.caption2)
+                                } else {
+                                    Text("Tap Allow, then accept on TV")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            case .vizio:
+                                if device.vizioTokenSaved {
+                                    Label("Paired", systemImage: "checkmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
+                                    }
+                                    .buttonStyle(.link)
+                                    .foregroundColor(.red)
+                                    .font(.caption2)
+                                } else {
+                                    Text("4-digit PIN pairing")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            case .sony:
+                                if device.sonyPaired {
+                                    Label("Paired", systemImage: "checkmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
+                                    }
+                                    .buttonStyle(.link)
+                                    .foregroundColor(.red)
+                                    .font(.caption2)
+                                } else {
+                                    Text("4-digit PIN or Pre-Shared Key")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
                                 }
                             }
                         }
@@ -1213,7 +1265,7 @@ struct RemoteView: View {
             Divider()
 
             HStack(spacing: 6) {
-                TextField("Manual IP (Apple TV / Samsung / Roku / Fire TV)", text: $manualIP)
+                TextField("Manual IP (any supported TV)", text: $manualIP)
                     .textFieldStyle(.roundedBorder)
                     .font(.caption)
                 Button("Find") {
@@ -1244,11 +1296,11 @@ struct RemoteView: View {
                 .multilineTextAlignment(.center)
 
             if controller.pairingTarget.requiresPinInput {
-                TextField("0000", text: $pinInput)
+                TextField(controller.pairingTarget.pinPlaceholder, text: $pinInput)
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.center)
                     .font(.system(size: 20, weight: .bold, design: .monospaced))
-                    .frame(width: 120)
+                    .frame(width: 140)
                     .onSubmit { submitPin() }
             } else {
                 HStack(spacing: 8) {
@@ -1278,7 +1330,7 @@ struct RemoteView: View {
                         submitPin()
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(controller.isSubmittingPin || pinInput.trimmingCharacters(in: .whitespaces).count < 4)
+                    .disabled(controller.isSubmittingPin || pinInput.trimmingCharacters(in: .whitespaces).count < controller.pairingTarget.minPinLength)
                 }
             }
         }
@@ -1288,7 +1340,7 @@ struct RemoteView: View {
 
     private func submitPin() {
         let code = pinInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard code.count >= 4 else { return }
+        guard code.count >= controller.pairingTarget.minPinLength else { return }
         pinInput = ""
         Task { await controller.finishPairing(pin: code) }
     }
