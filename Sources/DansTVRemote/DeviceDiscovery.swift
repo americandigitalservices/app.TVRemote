@@ -133,8 +133,8 @@ final class DeviceDiscovery {
             found.append(android)
         }
 
-        // Only probe Fire TV if this IP wasn't already identified as another TV brand AND a Fire TV port/SSDP is present
-        let checkFire = openPorts.contains(8080) || openPorts.contains(5555) || openPorts.contains(60000) || !ssdpLocations.isEmpty
+        // Only probe Fire TV if this IP wasn't already identified as another TV brand AND a Fire TV port is open
+        let checkFire = openPorts.contains(8080) || openPorts.contains(5555) || openPorts.contains(60000)
         if found.isEmpty && checkFire {
             if let fire = await probeFireTV(host: host, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) {
                 found.append(fire)
@@ -630,7 +630,8 @@ final class DeviceDiscovery {
                             for line in text.components(separatedBy: "\r\n") {
                                 if line.lowercased().hasPrefix("location:") {
                                     let urlStr = line.dropFirst("location:".count).trimmingCharacters(in: .whitespaces)
-                                    if !urlStr.isEmpty {
+                                    let lower = urlStr.lowercased()
+                                    if !urlStr.isEmpty && !lower.contains("wps_device.xml") && !lower.contains("rootdesc.xml") {
                                         locs[ip, default: []].insert(urlStr)
                                     }
                                 }

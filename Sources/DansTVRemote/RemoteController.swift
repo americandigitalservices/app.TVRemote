@@ -339,12 +339,32 @@ final class RemoteController: ObservableObject {
         let trimmed = manualHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let explicit = trimmed.isEmpty ? [] : [trimmed]
 
+        // Fast path: probe previously known TV hosts immediately (<0.2s) so paired TVs show up right away
+        var combinedFound: [DeviceDiscovery.DiscoveredEndpoint] = []
+        if explicit.isEmpty && !store.knownHosts.isEmpty {
+            let quickFound = await DeviceDiscovery.scan(knownHosts: [], explicitHosts: store.knownHosts)
+            if !quickFound.isEmpty {
+                combinedFound.append(contentsOf: quickFound)
+                mergeDiscoveredEndpoints(quickFound, replaceAll: false)
+            }
+        }
+
         let found = await DeviceDiscovery.scan(knownHosts: store.knownHosts, explicitHosts: explicit)
         for ep in found {
             store.rememberHost(ep.host)
         }
+        combinedFound.append(contentsOf: found)
+        mergeDiscoveredEndpoints(combinedFound, replaceAll: explicit.isEmpty)
 
-        var map: [String: TVDevice] = explicit.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
+        if devices.isEmpty {
+            statusMessage = trimmed.isEmpty ? "No TVs found on Wi-Fi" : "Could not reach \(trimmed)"
+        } else {
+            statusMessage = "Found \(devices.count) TV\(devices.count == 1 ? "" : "s")"
+        }
+    }
+
+    private func mergeDiscoveredEndpoints(_ found: [DeviceDiscovery.DiscoveredEndpoint], replaceAll: Bool) {
+        var map: [String: TVDevice] = replaceAll ? [:] : Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
         for ep in found {
             let stored = store.credentials(for: ep.deviceId)
             let defaultFireADB = stored?.fireTVUseADB ?? (ep.platform == .fireTV && ep.adbAvailable && stored?.fireTVClientToken == nil && ep.model.contains("ADB"))
@@ -374,11 +394,6 @@ final class RemoteController: ObservableObject {
             map[dev.id] = dev
         }
         devices = map.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        if devices.isEmpty {
-            statusMessage = trimmed.isEmpty ? "No TVs found on Wi-Fi" : "Could not reach \(trimmed)"
-        } else {
-            statusMessage = "Found \(devices.count) TV\(devices.count == 1 ? "" : "s")"
-        }
     }
 
     private func autoConnectLastDeviceIfAvailable() async {
