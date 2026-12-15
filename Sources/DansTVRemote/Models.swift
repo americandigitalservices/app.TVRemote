@@ -5,6 +5,10 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
     case samsung
     case roku
     case fireTV
+    case lg
+    case androidTV
+    case vizio
+    case sony
 
     var displayName: String {
         switch self {
@@ -12,6 +16,10 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .samsung: return "Samsung TV"
         case .roku: return "Roku"
         case .fireTV: return "Fire TV"
+        case .lg: return "LG webOS TV"
+        case .androidTV: return "Android / Google TV"
+        case .vizio: return "Vizio SmartCast"
+        case .sony: return "Sony Bravia"
         }
     }
 
@@ -21,6 +29,10 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .samsung: return "Samsung"
         case .roku: return "Roku"
         case .fireTV: return "Fire TV"
+        case .lg: return "LG"
+        case .androidTV: return "Google TV"
+        case .vizio: return "Vizio"
+        case .sony: return "Sony"
         }
     }
 
@@ -30,6 +42,10 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .samsung: return "tv.fill"
         case .roku: return "play.tv.fill"
         case .fireTV: return "flame.fill"
+        case .lg: return "sparkles.tv.fill"
+        case .androidTV: return "display"
+        case .vizio: return "tv.and.mediabox.fill"
+        case .sony: return "tv.inset.filled"
         }
     }
 }
@@ -61,11 +77,15 @@ struct TVDevice: Identifiable, Codable, Equatable {
     var airplayPaired: Bool = false
     var samsungTokenSaved: Bool = false
     var fireTVTokenSaved: Bool = false
+    var lgClientKeySaved: Bool = false
+    var androidTVPaired: Bool = false
+    var vizioTokenSaved: Bool = false
+    var sonyPaired: Bool = false
     var adbAvailable: Bool = false
     var fireTVUseADB: Bool = false
     var connected: Bool = false
 
-    /// Whether the device can connect immediately without a PIN prompt.
+    /// Whether the device can connect immediately without a pairing prompt.
     var paired: Bool {
         switch platform {
         case .appleTV:
@@ -76,6 +96,14 @@ struct TVDevice: Identifiable, Codable, Equatable {
             return samsungTokenSaved
         case .fireTV:
             return fireTVUseADB ? true : fireTVTokenSaved
+        case .lg:
+            return lgClientKeySaved
+        case .androidTV:
+            return fireTVUseADB ? true : androidTVPaired
+        case .vizio:
+            return vizioTokenSaved
+        case .sony:
+            return sonyPaired
         }
     }
 
@@ -89,11 +117,21 @@ struct TVDevice: Identifiable, Codable, Equatable {
             return caps
         case .roku:
             return [.nowPlaying, .apps, .liveKeyboard, .inputSource]
-        case .fireTV:
+        case .fireTV, .androidTV:
             if fireTVUseADB {
                 return [.nowPlaying, .apps, .liveKeyboard, .inputSource]
             }
             return [.apps, .liveKeyboard, .inputSource]
+        case .lg:
+            var caps: TVCapabilities = [.apps, .liveKeyboard, .inputSource]
+            if macAddress != nil { caps.insert(.wakeOnLAN) }
+            return caps
+        case .vizio:
+            return [.apps, .inputSource]
+        case .sony:
+            var caps: TVCapabilities = [.apps, .inputSource]
+            if macAddress != nil { caps.insert(.wakeOnLAN) }
+            return caps
         }
     }
 }
@@ -129,4 +167,11 @@ struct StoredDeviceCredentials: Codable {
     var samsungMac: String?
     var fireTVClientToken: String?
     var fireTVUseADB: Bool?
+    var lgClientKey: String?
+    var lgMac: String?
+    var androidTVPaired: Bool?
+    var vizioAuthToken: String?
+    var sonyCookie: String?
+    var sonyPSK: String?
+    var sonyMac: String?
 }
