@@ -18,10 +18,12 @@
 		411D08F2B7F5E7A48547F557 /* RemoteWindowBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11193A3141743CF7345F2F66 /* RemoteWindowBridge.swift */; };
 		5BBBFB2579C61BF7EC78C860 /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F469D970BDC7A749A0C6485C /* RemoteView.swift */; };
 		5D3C078E981B580F29220FE7 /* AppIconFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */; };
+		64D0798475E486E165E9E04E /* FireTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E120A197C6E6E6FBD291391E /* FireTVClient.swift */; };
 		6E8B2CAFD8DF751CB8E77D59 /* CompanionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A762752DBEE7002381D3A17 /* CompanionClient.swift */; };
 		6EC55279E6513C2EC831B3F7 /* SamsungTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */; };
 		744CF695450BF045D12D70A6 /* HardwareMediaKeyInterceptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8604B6FED7D14AAD632D7EC /* HardwareMediaKeyInterceptor.swift */; };
 		7561EBF36106F2F7BCDED143 /* AppGridComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F39B78E49D50112073E93B /* AppGridComponents.swift */; };
+		7EA415EF204E42B03BE09BE2 /* ADBClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 797DBC6A4F3A704FDC677F4B /* ADBClient.swift */; };
 		807C956FA0D7E41BED74B74B /* GlobalHotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31BA51AF884EB56A2A51A768 /* GlobalHotkeyManager.swift */; };
 		8723B9584ABC8910A194AFA2 /* RemoteKeyboardRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CFAF8A087DFEAAAAF5C23C /* RemoteKeyboardRouter.swift */; };
 		98E8B158A3AF5000E12AB2CF /* BigUInt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */; };
@@ -61,6 +63,7 @@
 		76316217028900A5E7089DB3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BigUInt.swift; sourceTree = "<group>"; };
 		79266FA357297391420201C1 /* OPACK.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPACK.swift; sourceTree = "<group>"; };
+		797DBC6A4F3A704FDC677F4B /* ADBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ADBClient.swift; sourceTree = "<group>"; };
 		97B15C7B4CECE5AF9091D001 /* CredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStore.swift; sourceTree = "<group>"; };
 		9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirPlayMRPClient.swift; sourceTree = "<group>"; };
 		B14512C214A2DA7997EF1368 /* DansTVRemoteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DansTVRemoteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -68,6 +71,7 @@
 		C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingArtworkView.swift; sourceTree = "<group>"; };
 		DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconFetcher.swift; sourceTree = "<group>"; };
 		DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SamsungTVClient.swift; sourceTree = "<group>"; };
+		E120A197C6E6E6FBD291391E /* FireTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireTVClient.swift; sourceTree = "<group>"; };
 		E8604B6FED7D14AAD632D7EC /* HardwareMediaKeyInterceptor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareMediaKeyInterceptor.swift; sourceTree = "<group>"; };
 		E8CFAF8A087DFEAAAAF5C23C /* RemoteKeyboardRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteKeyboardRouter.swift; sourceTree = "<group>"; };
 		F116A00910169E8CDA453E2F /* MiniProtobuf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniProtobuf.swift; sourceTree = "<group>"; };
@@ -139,9 +143,11 @@
 		7F6D7860E3D3BBA49E352C63 /* Protocol */ = {
 			isa = PBXGroup;
 			children = (
+				797DBC6A4F3A704FDC677F4B /* ADBClient.swift */,
 				9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */,
 				764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */,
 				2A762752DBEE7002381D3A17 /* CompanionClient.swift */,
+				E120A197C6E6E6FBD291391E /* FireTVClient.swift */,
 				198B61316016392F2848A070 /* HAPCrypto.swift */,
 				F116A00910169E8CDA453E2F /* MiniProtobuf.swift */,
 				79266FA357297391420201C1 /* OPACK.swift */,
@@ -271,6 +277,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7EA415EF204E42B03BE09BE2 /* ADBClient.swift in Sources */,
 				020B16A8E1FD6BCA69F15CC5 /* AirPlayMRPClient.swift in Sources */,
 				7561EBF36106F2F7BCDED143 /* AppGridComponents.swift in Sources */,
 				5D3C078E981B580F29220FE7 /* AppIconFetcher.swift in Sources */,
@@ -280,6 +287,7 @@
 				1912AD3DA780E9EB399D3339 /* CredentialStore.swift in Sources */,
 				273743094C292FCA30FA9C78 /* DansTVRemoteApp.swift in Sources */,
 				E199C78A6A3905196F33D17A /* DeviceDiscovery.swift in Sources */,
+				64D0798475E486E165E9E04E /* FireTVClient.swift in Sources */,
 				807C956FA0D7E41BED74B74B /* GlobalHotkeyManager.swift in Sources */,
 				DD1802CF2FF13FEFE2DD0DEB /* HAPCrypto.swift in Sources */,
 				744CF695450BF045D12D70A6 /* HardwareMediaKeyInterceptor.swift in Sources */,
