@@ -28,6 +28,7 @@
 		4F81DA4A4D2B31155945E93D /* SamsungEncryptedClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 095484EBAC928893B2D0A4A3 /* SamsungEncryptedClient.swift */; };
 		50D58CCA7BEC6EC95054A8B1 /* HAPCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B61316016392F2848A070 /* HAPCrypto.swift */; };
 		57562D2968E954643BB6AAE8 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75947B4BF165EF46FCF04C17 /* Models.swift */; };
+		5B4827DC9C3AC2514A92AB0B /* TVExtrasSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111FE81883B322248F467471 /* TVExtrasSheet.swift */; };
 		5BBBFB2579C61BF7EC78C860 /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F469D970BDC7A749A0C6485C /* RemoteView.swift */; };
 		5D3C078E981B580F29220FE7 /* AppIconFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */; };
 		60259B089EAAAAAF59E31798 /* AppGridComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F39B78E49D50112073E93B /* AppGridComponents.swift */; };
@@ -55,6 +56,7 @@
 		9C684F3F77B6DCDE436F0787 /* OPACK.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79266FA357297391420201C1 /* OPACK.swift */; };
 		A6539A287A7BB5C68483FFB4 /* RemoteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D709BCFBD7DD30301B59972 /* RemoteController.swift */; };
 		A92696BBD0B0C3B826D6E130 /* SonyBraviaClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 426784ADE8A4BBC31CE955BA /* SonyBraviaClient.swift */; };
+		AF6FD7C83726A146C5349307 /* TVExtrasSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111FE81883B322248F467471 /* TVExtrasSheet.swift */; };
 		B040F3369594AB6C080C4FFB /* NowPlayingArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */; };
 		B7CA8AD3B5E78EF8A75DFF93 /* RokuTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4971BC4B4F2F47437E473716 /* RokuTVClient.swift */; };
 		B9C45C7FE73422753F7283ED /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75947B4BF165EF46FCF04C17 /* Models.swift */; };
@@ -88,6 +90,7 @@
 		0D709BCFBD7DD30301B59972 /* RemoteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteController.swift; sourceTree = "<group>"; };
 		0ED2999024A52AF65BAB04BA /* RemoteControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteControls.swift; sourceTree = "<group>"; };
 		11193A3141743CF7345F2F66 /* RemoteWindowBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteWindowBridge.swift; sourceTree = "<group>"; };
+		111FE81883B322248F467471 /* TVExtrasSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVExtrasSheet.swift; sourceTree = "<group>"; };
 		198B61316016392F2848A070 /* HAPCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAPCrypto.swift; sourceTree = "<group>"; };
 		1E3AD3E60AFB40829C951910 /* MultiTVProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiTVProtocolTests.swift; sourceTree = "<group>"; };
 		227859D3702077789C22B0CF /* LGTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LGTVClient.swift; sourceTree = "<group>"; };
@@ -133,6 +136,7 @@
 				C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */,
 				0ED2999024A52AF65BAB04BA /* RemoteControls.swift */,
 				11193A3141743CF7345F2F66 /* RemoteWindowBridge.swift */,
+				111FE81883B322248F467471 /* TVExtrasSheet.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -399,6 +403,7 @@
 				03652ACB5F151563177BBB95 /* SamsungTVClient.swift in Sources */,
 				856F1B0D510BB91FBB583B25 /* SonyBraviaClient.swift in Sources */,
 				C3A3B24EF5716B793E389C0B /* TCPConnection.swift in Sources */,
+				5B4827DC9C3AC2514A92AB0B /* TVExtrasSheet.swift in Sources */,
 				F05BD1BF8A22263AE87F5EF7 /* VizioTVClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -438,6 +443,7 @@
 				6EC55279E6513C2EC831B3F7 /* SamsungTVClient.swift in Sources */,
 				A92696BBD0B0C3B826D6E130 /* SonyBraviaClient.swift in Sources */,
 				CA0853CEAE98E2DEF87BE086 /* TCPConnection.swift in Sources */,
+				AF6FD7C83726A146C5349307 /* TVExtrasSheet.swift in Sources */,
 				64DA3A2CE82A48B22AEC09D9 /* VizioTVClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
