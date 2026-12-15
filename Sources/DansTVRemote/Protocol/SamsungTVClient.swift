@@ -1,0 +1,580 @@
+import Foundation
+import Darwin
+
+// MARK: - Shared LAN Self-Signed TLS Delegate
+
+/// Trusts self-signed certificates strictly for local private-network (RFC1918 / .local) TVs.
+final class LocalLANTrustDelegate: NSObject, URLSessionDelegate {
+    private static func isPrivateLANHost(_ host: String) -> Bool {
+        if host.hasSuffix(".local") || host == "localhost" || host == "127.0.0.1" {
+            return true
+        }
+        if host.hasPrefix("192.168.") || host.hasPrefix("10.") || host.hasPrefix("169.254.") {
+            return true
+        }
+        if host.hasPrefix("172.") {
+            let parts = host.split(separator: ".")
+            if parts.count == 4, let second = Int(parts[1]), (16...31).contains(second) {
+                return true
+            }
+        }
+        return false
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust,
+           Self.isPrivateLANHost(challenge.protectionSpace.host) {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
+        completionHandler(.performDefaultHandling, nil)
+    }
+}
+
+// MARK: - Samsung TV Errors & Device Info
+
+enum SamsungTVError: LocalizedError {
+    case invalidURL
+    case notConnected
+    case authorizationDenied
+    case authorizationTimeout
+    case invalidResponse(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            return "Invalid Samsung TV address"
+        case .notConnected:
+            return "Samsung TV is not connected"
+        case .authorizationDenied:
+            return "Samsung TV denied remote access — choose Allow on the TV screen."
+        case .authorizationTimeout:
+            return "Timed out waiting for Allow confirmation on the Samsung TV."
+        case .invalidResponse(let msg):
+            return "Samsung TV error: \(msg)"
+        }
+    }
+}
+
+struct SamsungDeviceInfo: Equatable {
+    let id: String
+    let name: String
+    let modelName: String
+    let os: String
+    let wifiMac: String?
+    let powerState: String?
+    let tokenAuthSupport: Bool
+
+    static func parseDeviceInfoJSON(_ data: Data) -> SamsungDeviceInfo? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        let device = root["device"] as? [String: Any] ?? [:]
+        let typeStr = (device["type"] as? String) ?? (root["type"] as? String) ?? ""
+        let osStr = (device["OS"] as? String) ?? ""
+        guard typeStr.localizedCaseInsensitiveContains("Samsung")
+                || osStr.localizedCaseInsensitiveContains("Tizen")
+                || (device["description"] as? String)?.localizedCaseInsensitiveContains("Samsung") == true else {
+            return nil
+        }
+
+        let rawId = (device["id"] as? String)
+            ?? (root["id"] as? String)
+            ?? (device["udn"] as? String)
+            ?? (device["wifiMac"] as? String)
+            ?? ""
+        guard !rawId.isEmpty else { return nil }
+
+        let name = (device["name"] as? String) ?? (root["name"] as? String) ?? "Samsung TV"
+        let model = (device["modelName"] as? String) ?? (device["model"] as? String) ?? "Samsung Smart TV"
+        let os = osStr.isEmpty ? "Tizen" : osStr
+        let mac = (device["wifiMac"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let powerState = device["PowerState"] as? String
+        let tokenAuth = (device["TokenAuthSupport"] as? String)?.lowercased() == "true"
+            || (device["TokenAuthSupport"] as? Bool) == true
+
+        return SamsungDeviceInfo(
+            id: rawId,
+            name: name,
+            modelName: model,
+            os: os,
+            wifiMac: mac,
+            powerState: powerState,
+            tokenAuthSupport: tokenAuth
+        )
+    }
+}
+
+// MARK: - Samsung Tizen WebSocket Client
+
+actor SamsungTVClient {
+    let host: String
+    let port: UInt16
+
+    private var session: URLSession?
+    private var trustDelegate: LocalLANTrustDelegate?
+    private var webSocket: URLSessionWebSocketTask?
+    private var receiveTask: Task<Void, Never>?
+    private var pendingAppsContinuation: CheckedContinuation<[TVApp], Never>?
+    private var onDisconnectHandler: (@Sendable () -> Void)?
+    private var onTokenUpdatedHandler: (@Sendable (String) -> Void)?
+    private var intentionalDisconnect = false
+
+    private(set) var isConnected = false
+    private(set) var authToken: String?
+
+    init(host: String, port: UInt16 = 8002) {
+        self.host = host
+        self.port = port
+    }
+
+    func setDisconnectHandler(_ handler: @escaping @Sendable () -> Void) {
+        self.onDisconnectHandler = handler
+    }
+
+    func setTokenUpdatedHandler(_ handler: @escaping @Sendable (String) -> Void) {
+        self.onTokenUpdatedHandler = handler
+    }
+
+    // MARK: - Probe (HTTP :8001/api/v2/)
+
+    static func probeDeviceInfo(host: String, port: UInt16 = 8001, timeoutSeconds: TimeInterval = 1.5) async -> SamsungDeviceInfo? {
+        guard let url = URL(string: "http://\(host):\(port)/api/v2/") else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = timeoutSeconds
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeoutSeconds
+        config.timeoutIntervalForResource = timeoutSeconds
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return nil }
+            return SamsungDeviceInfo.parseDeviceInfoJSON(data)
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - Connect & Token Handshake
+
+    func connect(token: String?, useTLS: Bool = true, timeoutSeconds: TimeInterval = 25.0) async throws -> String? {
+        disconnect()
+        intentionalDisconnect = false
+
+        let clientName = Data("Dan's TV Remote".utf8).base64EncodedString()
+        let scheme = useTLS ? "wss" : "ws"
+        let wsPort: UInt16 = useTLS ? port : 8001
+        var urlStr = "\(scheme)://\(host):\(wsPort)/api/v2/channels/samsung.remote.control?name=\(clientName)"
+        if let token, !token.isEmpty {
+            urlStr += "&token=\(token)"
+        }
+        guard let url = URL(string: urlStr) else {
+            throw SamsungTVError.invalidURL
+        }
+
+        let delegate = LocalLANTrustDelegate()
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = timeoutSeconds
+        let urlSession = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        let ws = urlSession.webSocketTask(with: url)
+
+        self.trustDelegate = delegate
+        self.session = urlSession
+        self.webSocket = ws
+        ws.resume()
+
+        // Wait for ms.channel.connect / unauthorized / timeout (with explicit timeout guard)
+        let receivedToken = try await waitForHandshake(ws: ws, existingToken: token, timeoutSeconds: timeoutSeconds)
+        self.authToken = receivedToken ?? token
+        self.isConnected = true
+        if let newTok = receivedToken, !newTok.isEmpty, newTok != token {
+            onTokenUpdatedHandler?(newTok)
+        }
+        AppLog.samsung.info("Connected to Samsung TV at \(self.host, privacy: .public)")
+
+        startReceiveLoop(ws: ws)
+        return self.authToken
+    }
+
+    private func waitForHandshake(
+        ws: URLSessionWebSocketTask,
+        existingToken: String?,
+        timeoutSeconds: TimeInterval
+    ) async throws -> String? {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while Date() < deadline {
+            let remaining = max(0.5, deadline.timeIntervalSinceNow)
+            let msg = try await receiveMessageWithTimeout(ws: ws, seconds: remaining)
+            guard let dict = Self.decodeJSONMessage(msg),
+                  let event = dict["event"] as? String else {
+                continue
+            }
+            if event == "ms.channel.connect" {
+                let data = dict["data"] as? [String: Any]
+                let newToken = data?["token"] as? String
+                return newToken ?? existingToken
+            } else if event == "ms.channel.unauthorized" {
+                disconnect()
+                throw SamsungTVError.authorizationDenied
+            } else if event == "ms.channel.timeOut" {
+                disconnect()
+                throw SamsungTVError.authorizationTimeout
+            }
+        }
+        disconnect()
+        throw SamsungTVError.authorizationTimeout
+    }
+
+    private func receiveMessageWithTimeout(
+        ws: URLSessionWebSocketTask,
+        seconds: TimeInterval
+    ) async throws -> URLSessionWebSocketTask.Message {
+        try await withThrowingTaskGroup(of: URLSessionWebSocketTask.Message.self) { group in
+            group.addTask {
+                try await ws.receive()
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw SamsungTVError.authorizationTimeout
+            }
+            guard let first = try await group.next() else {
+                throw SamsungTVError.authorizationTimeout
+            }
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func startReceiveLoop(ws: URLSessionWebSocketTask) {
+        receiveTask?.cancel()
+        receiveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let msg = try await ws.receive()
+                    await self?.handleIncomingMessage(msg)
+                } catch {
+                    await self?.handleSocketClosed(reason: error.localizedDescription)
+                    break
+                }
+            }
+        }
+    }
+
+    private func handleIncomingMessage(_ message: URLSessionWebSocketTask.Message) {
+        guard let dict = Self.decodeJSONMessage(message),
+              let event = dict["event"] as? String else {
+            return
+        }
+        if event == "ed.installedApp.get" {
+            let apps = Self.parseInstalledApps(dict)
+            if let cont = pendingAppsContinuation {
+                pendingAppsContinuation = nil
+                cont.resume(returning: apps)
+            }
+        } else if event == "ms.channel.connect",
+                  let data = dict["data"] as? [String: Any],
+                  let tok = data["token"] as? String, !tok.isEmpty {
+            authToken = tok
+            onTokenUpdatedHandler?(tok)
+        }
+    }
+
+    private func handleSocketClosed(reason: String) {
+        guard !intentionalDisconnect else { return }
+        AppLog.samsung.warning("Samsung TV WebSocket closed: \(reason, privacy: .public)")
+        isConnected = false
+        if let cont = pendingAppsContinuation {
+            pendingAppsContinuation = nil
+            cont.resume(returning: [])
+        }
+        onDisconnectHandler?()
+    }
+
+    func disconnect() {
+        intentionalDisconnect = true
+        isConnected = false
+        receiveTask?.cancel()
+        receiveTask = nil
+        if let cont = pendingAppsContinuation {
+            pendingAppsContinuation = nil
+            cont.resume(returning: [])
+        }
+        webSocket?.cancel(with: .normalClosure, reason: nil)
+        webSocket = nil
+        session?.invalidateAndCancel()
+        session = nil
+        trustDelegate = nil
+    }
+
+    // MARK: - Key & Command Sending
+
+    static func makeKeyPayload(key: String, cmd: String = "Click") -> String {
+        let obj: [String: Any] = [
+            "method": "ms.remote.control",
+            "params": [
+                "Cmd": cmd,
+                "DataOfCmd": key,
+                "Option": "false",
+                "TypeOfRemote": "SendRemoteKey",
+            ]
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: obj),
+              let str = String(data: data, encoding: .utf8) else {
+            return ""
+        }
+        return str
+    }
+
+    static func mapCommandToKey(_ command: String) -> String? {
+        switch command {
+        case "up": return "KEY_UP"
+        case "down": return "KEY_DOWN"
+        case "left": return "KEY_LEFT"
+        case "right": return "KEY_RIGHT"
+        case "select": return "KEY_ENTER"
+        case "menu": return "KEY_RETURN"
+        case "home": return "KEY_HOME"
+        case "home_hold": return "KEY_MENU"
+        case "play_pause": return "KEY_PLAY_PAUSE"
+        case "play": return "KEY_PLAY"
+        case "pause": return "KEY_PAUSE"
+        case "skip_backward": return "KEY_REWIND"
+        case "skip_forward": return "KEY_FF"
+        case "volume_up": return "KEY_VOLUP"
+        case "volume_down": return "KEY_VOLDOWN"
+        case "mute": return "KEY_MUTE"
+        case "turn_off": return "KEY_POWER"
+        case "turn_on": return "KEY_POWER"
+        case "input_source": return "KEY_SOURCE"
+        case "channel_up": return "KEY_CHUP"
+        case "channel_down": return "KEY_CHDOWN"
+        case "guide": return "KEY_GUIDE"
+        default: return nil
+        }
+    }
+
+    func sendKey(_ key: String, cmd: String = "Click") async throws {
+        guard let ws = webSocket, isConnected else {
+            throw SamsungTVError.notConnected
+        }
+        let payload = Self.makeKeyPayload(key: key, cmd: cmd)
+        try await ws.send(.string(payload))
+    }
+
+    func sendCommand(_ command: String) async throws {
+        guard let key = Self.mapCommandToKey(command) else { return }
+        try await sendKey(key)
+    }
+
+    func sendText(_ text: String) async throws {
+        guard let ws = webSocket, isConnected else {
+            throw SamsungTVError.notConnected
+        }
+        let encoded = Data(text.utf8).base64EncodedString()
+        let obj: [String: Any] = [
+            "method": "ms.remote.control",
+            "params": [
+                "Cmd": encoded,
+                "DataOfCmd": "base64",
+                "TypeOfRemote": "SendInputString",
+            ]
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: obj),
+           let str = String(data: data, encoding: .utf8) {
+            try await ws.send(.string(str))
+        }
+        let endObj: [String: Any] = [
+            "method": "ms.remote.control",
+            "params": [
+                "TypeOfRemote": "SendInputEnd",
+            ]
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: endObj),
+           let str = String(data: data, encoding: .utf8) {
+            try await ws.send(.string(str))
+        }
+    }
+
+    // MARK: - Installed Apps & Launching
+
+    static let curatedSamsungApps: [TVApp] = [
+        TVApp(id: "111299001912", name: "YouTube"),
+        TVApp(id: "3201907018807", name: "Netflix"),
+        TVApp(id: "3201910019365", name: "Prime Video"),
+        TVApp(id: "3201901017640", name: "Disney+"),
+        TVApp(id: "3201807016597", name: "Apple TV"),
+        TVApp(id: "3201601007625", name: "Hulu"),
+        TVApp(id: "3202301029760", name: "Max"),
+        TVApp(id: "3201606009684", name: "Spotify"),
+        TVApp(id: "3201908019041", name: "Peacock"),
+        TVApp(id: "3201710014981", name: "Paramount+"),
+        TVApp(id: "3201512006963", name: "Plex"),
+        TVApp(id: "3201611010983", name: "YouTube TV"),
+    ]
+
+    func fetchApps() async -> [TVApp] {
+        guard let ws = webSocket, isConnected else {
+            return Self.curatedSamsungApps
+        }
+        let req: [String: Any] = [
+            "method": "ms.channel.emit",
+            "params": [
+                "event": "ed.installedApp.get",
+                "to": "host",
+            ]
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: req),
+              let str = String(data: data, encoding: .utf8) else {
+            return Self.curatedSamsungApps
+        }
+
+        let liveApps: [TVApp] = await withCheckedContinuation { cont in
+            self.pendingAppsContinuation = cont
+            Task {
+                try? await ws.send(.string(str))
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                await self.timeoutPendingApps()
+            }
+        }
+        return liveApps.isEmpty ? Self.curatedSamsungApps : liveApps
+    }
+
+    private func timeoutPendingApps() {
+        if let cont = pendingAppsContinuation {
+            pendingAppsContinuation = nil
+            cont.resume(returning: [])
+        }
+    }
+
+    func launchApp(appId: String) async throws {
+        // Primary: REST POST to port 8001 (fast and reliable on 2018+ Tizen TVs)
+        if let url = URL(string: "http://\(host):8001/api/v2/applications/\(appId)") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 3.0
+            let config = URLSessionConfiguration.ephemeral
+            let restSession = URLSession(configuration: config)
+            defer { restSession.invalidateAndCancel() }
+            if let (_, resp) = try? await restSession.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode) {
+                return
+            }
+        }
+
+        // Fallback: WebSocket ed.apps.launch
+        guard let ws = webSocket, isConnected else {
+            throw SamsungTVError.notConnected
+        }
+        let payload: [String: Any] = [
+            "method": "ms.channel.emit",
+            "params": [
+                "event": "ed.apps.launch",
+                "to": "host",
+                "data": [
+                    "appId": appId,
+                    "action_type": "DEEP_LINK",
+                ]
+            ]
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload),
+           let str = String(data: data, encoding: .utf8) {
+            try await ws.send(.string(str))
+        }
+    }
+
+    // MARK: - Wake-on-LAN
+
+    static func buildWakeOnLANPacket(macAddress: String) -> Data? {
+        let hexParts = macAddress
+            .replacingOccurrences(of: "-", with: ":")
+            .split(separator: ":")
+        guard hexParts.count == 6 else { return nil }
+        var macBytes: [UInt8] = []
+        macBytes.reserveCapacity(6)
+        for part in hexParts {
+            guard part.count == 2, let byte = UInt8(part, radix: 16) else { return nil }
+            macBytes.append(byte)
+        }
+        var packet = Data(repeating: 0xFF, count: 6)
+        packet.reserveCapacity(102)
+        for _ in 0..<16 {
+            packet.append(contentsOf: macBytes)
+        }
+        return packet
+    }
+
+    static func sendWakeOnLAN(macAddress: String, host: String? = nil) {
+        guard let packet = buildWakeOnLANPacket(macAddress: macAddress) else { return }
+        var targets = ["255.255.255.255"]
+        if let host {
+            let parts = host.split(separator: ".")
+            if parts.count == 4 {
+                targets.append("\(parts[0]).\(parts[1]).\(parts[2]).255")
+            }
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+            guard fd >= 0 else { return }
+            defer { close(fd) }
+            var broadcast: Int32 = 1
+            setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &broadcast, socklen_t(MemoryLayout<Int32>.size))
+
+            for target in targets {
+                var addr = sockaddr_in()
+                addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                addr.sin_family = sa_family_t(AF_INET)
+                addr.sin_port = UInt16(9).bigEndian
+                inet_pton(AF_INET, target, &addr.sin_addr)
+
+                for _ in 0..<3 {
+                    packet.withUnsafeBytes { raw in
+                        withUnsafePointer(to: &addr) { ptr in
+                            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                                _ = sendto(fd, raw.baseAddress, packet.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                            }
+                        }
+                    }
+                    usleep(40_000)
+                }
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private static func decodeJSONMessage(_ msg: URLSessionWebSocketTask.Message) -> [String: Any]? {
+        let data: Data
+        switch msg {
+        case .string(let s): data = Data(s.utf8)
+        case .data(let d): data = d
+        @unknown default: return nil
+        }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private static func parseInstalledApps(_ dict: [String: Any]) -> [TVApp] {
+        guard let data = dict["data"] as? [String: Any],
+              let list = data["data"] as? [[String: Any]] else {
+            return []
+        }
+        var apps: [TVApp] = []
+        var seen = Set<String>()
+        for entry in list {
+            guard let appId = entry["appId"] as? String, !appId.isEmpty,
+                  let name = entry["name"] as? String, !name.isEmpty,
+                  !seen.contains(appId) else {
+                continue
+            }
+            seen.insert(appId)
+            apps.append(TVApp(id: appId, name: name))
+        }
+        return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}

@@ -19,6 +19,7 @@
 		5BBBFB2579C61BF7EC78C860 /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F469D970BDC7A749A0C6485C /* RemoteView.swift */; };
 		5D3C078E981B580F29220FE7 /* AppIconFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */; };
 		6E8B2CAFD8DF751CB8E77D59 /* CompanionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A762752DBEE7002381D3A17 /* CompanionClient.swift */; };
+		6EC55279E6513C2EC831B3F7 /* SamsungTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */; };
 		744CF695450BF045D12D70A6 /* HardwareMediaKeyInterceptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8604B6FED7D14AAD632D7EC /* HardwareMediaKeyInterceptor.swift */; };
 		7561EBF36106F2F7BCDED143 /* AppGridComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F39B78E49D50112073E93B /* AppGridComponents.swift */; };
 		807C956FA0D7E41BED74B74B /* GlobalHotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31BA51AF884EB56A2A51A768 /* GlobalHotkeyManager.swift */; };
@@ -64,6 +65,7 @@
 		BE318351A6BB4766A545FB15 /* ProtocolAndStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolAndStateTests.swift; sourceTree = "<group>"; };
 		C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingArtworkView.swift; sourceTree = "<group>"; };
 		DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconFetcher.swift; sourceTree = "<group>"; };
+		DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SamsungTVClient.swift; sourceTree = "<group>"; };
 		E8604B6FED7D14AAD632D7EC /* HardwareMediaKeyInterceptor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareMediaKeyInterceptor.swift; sourceTree = "<group>"; };
 		E8CFAF8A087DFEAAAAF5C23C /* RemoteKeyboardRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteKeyboardRouter.swift; sourceTree = "<group>"; };
 		F116A00910169E8CDA453E2F /* MiniProtobuf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniProtobuf.swift; sourceTree = "<group>"; };
@@ -141,6 +143,7 @@
 				198B61316016392F2848A070 /* HAPCrypto.swift */,
 				F116A00910169E8CDA453E2F /* MiniProtobuf.swift */,
 				79266FA357297391420201C1 /* OPACK.swift */,
+				DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */,
 				384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */,
 			);
 			path = Protocol;
@@ -286,6 +289,7 @@
 				8723B9584ABC8910A194AFA2 /* RemoteKeyboardRouter.swift in Sources */,
 				5BBBFB2579C61BF7EC78C860 /* RemoteView.swift in Sources */,
 				411D08F2B7F5E7A48547F557 /* RemoteWindowBridge.swift in Sources */,
+				6EC55279E6513C2EC831B3F7 /* SamsungTVClient.swift in Sources */,
 				CA0853CEAE98E2DEF87BE086 /* TCPConnection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
