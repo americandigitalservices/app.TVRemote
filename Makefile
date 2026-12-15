@@ -3,7 +3,7 @@ APP_BUNDLE := $(APP_NAME).app
 BUNDLE_ID := com.americandigitalservices.DansTVRemote
 LEGACY_APP_NAME := AppleTVRemote
 LEGACY_BUNDLE_ID := com.americandigitalservices.AppleTVRemote
-VERSION ?= 1.1.0
+VERSION ?= 1.3.0
 TEAM_ID ?= 9ZXF22A8H2
 NOTARY_PROFILE ?= notary-profile
 
