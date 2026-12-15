@@ -2,10 +2,12 @@ import Foundation
 import Network
 import Darwin
 
-/// Unified LAN discovery for Apple TV (Bonjour/AirPlay), Samsung Tizen (HTTP :8001 / SSDP),
-/// Roku (SSDP / HTTP :8060), and Amazon Fire TV (Bonjour `_amzn-wplay._tcp` / HTTPS :8080 / DIAL / ADB :5555).
-/// Combines Bonjour, SSDP, ARP neighbors, and a fast non-blocking `/24` TCP port sweep so TVs are
-/// discovered automatically even when routers filter multicast mDNS/SSDP.
+/// Unified LAN discovery for Apple TV, Samsung Tizen, LG webOS, Roku, Amazon Fire TV,
+/// Android/Google TV, Vizio SmartCast, and Sony Bravia.
+///
+/// Uses a fast non-blocking POSIX `poll()` pass to record which TV ports are actually open
+/// on each candidate IP before issuing protocol-specific HTTP/TLS probes — avoiding `URLSession`
+/// storms on non-TV devices (cameras, printers, routers) and staying well within macOS FD limits.
 final class DeviceDiscovery {
     struct DiscoveredEndpoint: Hashable {
         let name: String
@@ -21,37 +23,63 @@ final class DeviceDiscovery {
         let adbAvailable: Bool
     }
 
+    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 5555]
+    private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008]
+
     static func scan(
         knownHosts: [String],
         explicitHosts: [String] = [],
         timeoutSeconds: TimeInterval = 2.5
     ) async -> [DiscoveredEndpoint] {
-        var hostsToProbe = Set<String>(explicitHosts)
-        var ssdpLocations: [String: Set<String>] = [:]
         let isExplicit = !explicitHosts.isEmpty
+        var openPortsByHost: [String: Set<UInt16>] = [:]
+        var ssdpLocations: [String: Set<String>] = [:]
 
-        if !isExplicit {
-            hostsToProbe.formUnion(knownHosts)
+        if isExplicit {
+            let ports = sweepPorts + explicitExtraPorts
+            openPortsByHost = await probeOpenPorts(hosts: Set(explicitHosts), ports: ports, timeoutMs: 800)
+            // Ensure explicitly entered hosts still get probed even if a slow Wi-Fi TV missed the port check
+            for h in explicitHosts where openPortsByHost[h] == nil {
+                openPortsByHost[h] = Set(ports)
+            }
+        } else {
             async let bonjourTask = browseBonjourHosts(timeoutSeconds: timeoutSeconds)
             async let ssdpTask = browseSSDPHosts(timeoutSeconds: min(2.0, timeoutSeconds))
             async let arpTask = readARPNeighborIPs()
             async let subnetTask = sweepLocalSubnetsForTVPorts()
-            let (bonjourHosts, ssdpResult, arpHosts, subnetHosts) = await (bonjourTask, ssdpTask, arpTask, subnetTask)
-            hostsToProbe.formUnion(bonjourHosts)
-            hostsToProbe.formUnion(ssdpResult.hosts)
-            hostsToProbe.formUnion(arpHosts)
-            hostsToProbe.formUnion(subnetHosts)
+            let (bonjourHosts, ssdpResult, arpHosts, subnetOpenPorts) = await (bonjourTask, ssdpTask, arpTask, subnetTask)
+
+            openPortsByHost = subnetOpenPorts
             ssdpLocations = ssdpResult.locationsByHost
-            AppLog.discovery.info("Discovery candidates: \(hostsToProbe.count) host(s) (bonjour=\(bonjourHosts.count), ssdp=\(ssdpResult.hosts.count), arp=\(arpHosts.count), sweep=\(subnetHosts.count))")
+
+            // Also run a fast targeted port check (including Sony :80 and Vizio :9000) on known/Bonjour/SSDP/ARP hosts
+            var priorityHosts = Set<String>(knownHosts)
+            priorityHosts.formUnion(bonjourHosts)
+            priorityHosts.formUnion(ssdpResult.hosts)
+            priorityHosts.formUnion(arpHosts)
+            let extraOpen = await probeOpenPorts(
+                hosts: priorityHosts,
+                ports: sweepPorts + [80, 9000, 60000],
+                timeoutMs: 550
+            )
+            for (ip, ports) in extraOpen {
+                openPortsByHost[ip, default: []].formUnion(ports)
+            }
+            // Also keep any SSDP hosts that advertised a LOCATION URL
+            for ip in ssdpResult.locationsByHost.keys where openPortsByHost[ip] == nil {
+                openPortsByHost[ip] = []
+            }
+
+            AppLog.discovery.info("Discovery candidates with open TV ports: \(openPortsByHost.count) host(s) (sweep=\(subnetOpenPorts.count), priority=\(priorityHosts.count))")
         }
 
         var results: [DiscoveredEndpoint] = []
         var seenDeviceIds = Set<String>()
         await withTaskGroup(of: [DiscoveredEndpoint].self) { group in
-            for host in hostsToProbe {
+            for (host, ports) in openPortsByHost {
                 let locs = ssdpLocations[host] ?? []
                 group.addTask {
-                    await probeHost(host, ssdpLocations: locs, explicit: isExplicit)
+                    await probeHost(host, openPorts: ports, ssdpLocations: locs, explicit: isExplicit)
                 }
             }
             for await items in group {
@@ -65,20 +93,29 @@ final class DeviceDiscovery {
         return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// Probes a single host across all 8 supported TV platforms concurrently.
+    /// Probes ONLY the protocols whose ports actually answered on `host`.
     private static func probeHost(
         _ host: String,
+        openPorts: Set<UInt16>,
         ssdpLocations: Set<String>,
         explicit: Bool
     ) async -> [DiscoveredEndpoint] {
-        let timeout: TimeInterval = explicit ? 2.5 : 1.5
-        async let appleTask = probeAppleTV(host: host, timeoutSeconds: timeout)
-        async let samsungTask = probeSamsung(host: host, timeoutSeconds: timeout)
-        async let rokuTask = probeRoku(host: host, timeoutSeconds: timeout)
-        async let lgTask = probeLG(host: host, ssdpLocations: ssdpLocations, timeoutSeconds: timeout)
-        async let vizioTask = probeVizio(host: host, timeoutSeconds: timeout)
-        async let sonyTask = probeSony(host: host, timeoutSeconds: timeout)
-        async let androidTask = probeAndroidTV(host: host, timeoutSeconds: timeout)
+        let timeout: TimeInterval = explicit ? 2.5 : 1.8
+        let checkApple = openPorts.contains(7000)
+        let checkSamsung = openPorts.contains(8001)
+        let checkRoku = openPorts.contains(8060)
+        let checkLG = openPorts.contains(3001) || openPorts.contains(3000) || !ssdpLocations.isEmpty
+        let checkVizio = openPorts.contains(7345) || openPorts.contains(9000)
+        let checkSony = openPorts.contains(80)
+        let checkAndroid = openPorts.contains(6466)
+
+        async let appleTask: DiscoveredEndpoint? = checkApple ? probeAppleTV(host: host, timeoutSeconds: timeout) : nil
+        async let samsungTask: DiscoveredEndpoint? = checkSamsung ? probeSamsung(host: host, timeoutSeconds: timeout) : nil
+        async let rokuTask: DiscoveredEndpoint? = checkRoku ? probeRoku(host: host, timeoutSeconds: timeout) : nil
+        async let lgTask: DiscoveredEndpoint? = checkLG ? probeLG(host: host, openPorts: openPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
+        async let vizioTask: DiscoveredEndpoint? = checkVizio ? probeVizio(host: host, timeoutSeconds: timeout) : nil
+        async let sonyTask: DiscoveredEndpoint? = checkSony ? probeSony(host: host, timeoutSeconds: timeout) : nil
+        async let androidTask: DiscoveredEndpoint? = checkAndroid ? probeAndroidTV(host: host, timeoutSeconds: timeout) : nil
 
         let (apple, samsung, roku, lg, vizio, sony, android) = await (
             appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask
@@ -90,15 +127,15 @@ final class DeviceDiscovery {
         if let roku { found.append(roku) }
         if let lg { found.append(lg) }
         if let vizio { found.append(vizio) }
-        // Modern Sony Bravia TVs also run Google TV (:6466); prefer Sony JSON-RPC when available to avoid duplicate rows
         if let sony {
             found.append(sony)
         } else if let android {
             found.append(android)
         }
 
-        // Only probe Fire TV if this IP wasn't already identified as another TV brand
-        if found.isEmpty {
+        // Only probe Fire TV if this IP wasn't already identified as another TV brand AND a Fire TV port/SSDP is present
+        let checkFire = openPorts.contains(8080) || openPorts.contains(5555) || openPorts.contains(60000) || !ssdpLocations.isEmpty
+        if found.isEmpty && checkFire {
             if let fire = await probeFireTV(host: host, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) {
                 found.append(fire)
             }
@@ -175,10 +212,10 @@ final class DeviceDiscovery {
 
     private static func probeLG(
         host: String,
+        openPorts: Set<UInt16>,
         ssdpLocations: Set<String>,
         timeoutSeconds: TimeInterval
     ) async -> DiscoveredEndpoint? {
-        // Check SSDP UPnP XML first for real LG friendly name & model
         for loc in ssdpLocations {
             guard let url = URL(string: loc) else { continue }
             let config = URLSessionConfiguration.ephemeral
@@ -198,25 +235,26 @@ final class DeviceDiscovery {
                         deviceId: info.id,
                         companionPort: 0,
                         airplayPort: 0,
-                        servicePort: info.port,
+                        servicePort: openPorts.contains(3001) ? 3001 : (openPorts.contains(3000) ? 3000 : info.port),
                         macAddress: info.macAddress,
                         adbAvailable: false
                     )
                 }
             }
         }
-        if let info = await LGTVClient.probePorts(host: host, timeoutSeconds: min(0.9, timeoutSeconds)) {
+        if openPorts.contains(3001) || openPorts.contains(3000) {
+            let port: UInt16 = openPorts.contains(3001) ? 3001 : 3000
             return DiscoveredEndpoint(
-                name: info.name,
+                name: "LG TV (\(host))",
                 host: host,
                 platform: .lg,
-                model: info.modelName,
-                os: info.os,
-                deviceId: info.id,
+                model: "LG webOS TV",
+                os: "webOS",
+                deviceId: "lg-\(host)",
                 companionPort: 0,
                 airplayPort: 0,
-                servicePort: info.port,
-                macAddress: info.macAddress,
+                servicePort: port,
+                macAddress: nil,
                 adbAvailable: false
             )
         }
@@ -224,7 +262,7 @@ final class DeviceDiscovery {
     }
 
     private static func probeAndroidTV(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
-        guard let info = await AndroidTVClient.probeDeviceInfo(host: host, timeoutSeconds: min(1.0, timeoutSeconds)) else {
+        guard let info = await AndroidTVClient.probeDeviceInfo(host: host, timeoutSeconds: min(1.2, timeoutSeconds)) else {
             return nil
         }
         return DiscoveredEndpoint(
@@ -243,7 +281,7 @@ final class DeviceDiscovery {
     }
 
     private static func probeVizio(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
-        guard let info = await VizioTVClient.probeDeviceInfo(host: host, timeoutSeconds: min(1.2, timeoutSeconds)) else {
+        guard let info = await VizioTVClient.probeDeviceInfo(host: host, timeoutSeconds: min(1.4, timeoutSeconds)) else {
             return nil
         }
         return DiscoveredEndpoint(
@@ -262,7 +300,7 @@ final class DeviceDiscovery {
     }
 
     private static func probeSony(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
-        guard let info = await SonyBraviaClient.probeDeviceInfo(host: host, port: 80, timeoutSeconds: min(1.2, timeoutSeconds)) else {
+        guard let info = await SonyBraviaClient.probeDeviceInfo(host: host, port: 80, timeoutSeconds: min(1.4, timeoutSeconds)) else {
             return nil
         }
         return DiscoveredEndpoint(
@@ -300,7 +338,6 @@ final class DeviceDiscovery {
                 adbAvailable: info.adbAvailable
             )
         }
-        // Fallback: check any SSDP DIAL description URL advertised by this host on a non-standard port
         for loc in ssdpLocations {
             guard let url = URL(string: loc) else { continue }
             let config = URLSessionConfiguration.ephemeral
@@ -353,17 +390,30 @@ final class DeviceDiscovery {
         }
     }
 
-    // MARK: - Fast Local /24 Subnet TV Port Sweep (Non-blocking POSIX poll)
+    // MARK: - Fast Batched Non-Blocking POSIX TCP Port Scanner
 
-    /// Sweeps active private IPv4 `/24` subnets for well-known TV ports (`8001`, `8060`, `8080`, `7000`, `5555`)
-    /// using batched non-blocking TCP sockets + `poll()` (~2s total). Finds Samsung, Roku, Apple TV, and Fire TV
-    /// devices even when mesh routers filter multicast mDNS/SSDP and the ARP cache is cold.
-    private static func sweepLocalSubnetsForTVPorts() async -> Set<String> {
-        await Task.detached(priority: .utility) {
-            let prefixes = localPrivateSubnetPrefixes()
-            guard !prefixes.isEmpty else { return Set<String>() }
+    private static func sweepLocalSubnetsForTVPorts() async -> [String: Set<UInt16>] {
+        let prefixes = localPrivateSubnetPrefixes()
+        guard !prefixes.isEmpty else { return [:] }
+        var hosts = Set<String>()
+        hosts.reserveCapacity(prefixes.count * 254)
+        for prefix in prefixes {
+            for hostNum in 1...254 {
+                hosts.insert("\(prefix).\(hostNum)")
+            }
+        }
+        return await probeOpenPorts(hosts: hosts, ports: sweepPorts, timeoutMs: 450)
+    }
 
-            // Raise soft FD limit (GUI apps default to 256) so we can poll a full /24 in one pass
+    /// Checks `(host, port)` pairs using batched non-blocking TCP sockets + `poll()`, returning
+    /// only hosts with at least one open port along with their exact set of open ports.
+    private static func probeOpenPorts(
+        hosts: Set<String>,
+        ports: [UInt16],
+        timeoutMs: UInt64
+    ) async -> [String: Set<UInt16>] {
+        guard !hosts.isEmpty, !ports.isEmpty else { return [:] }
+        return await Task.detached(priority: .utility) {
             var lim = rlimit()
             if getrlimit(RLIMIT_NOFILE, &lim) == 0 && lim.rlim_cur < 1024 {
                 lim.rlim_cur = min(1024, lim.rlim_max)
@@ -372,18 +422,16 @@ final class DeviceDiscovery {
             let effectiveLimit = (getrlimit(RLIMIT_NOFILE, &lim) == 0) ? Int(lim.rlim_cur) : 256
             let batchSize = effectiveLimit >= 512 ? 254 : 96
 
-            let ports: [UInt16] = [8001, 8060, 3001, 3000, 6466, 7345, 8080, 7000, 5555]
+            let sortedHosts = hosts.sorted()
             var targets: [(ip: String, port: UInt16)] = []
-            targets.reserveCapacity(prefixes.count * 254 * ports.count)
+            targets.reserveCapacity(sortedHosts.count * ports.count)
             for port in ports {
-                for prefix in prefixes {
-                    for hostNum in 1...254 {
-                        targets.append(("\(prefix).\(hostNum)", port))
-                    }
+                for ip in sortedHosts {
+                    targets.append((ip, port))
                 }
             }
 
-            var aliveHosts = Set<String>()
+            var openByHost: [String: Set<UInt16>] = [:]
             var idx = 0
             while idx < targets.count {
                 let end = min(targets.count, idx + batchSize)
@@ -391,12 +439,11 @@ final class DeviceDiscovery {
                 idx = end
 
                 var pfds: [pollfd] = []
-                var meta: [String] = []
+                var meta: [(ip: String, port: UInt16)] = []
                 pfds.reserveCapacity(batch.count)
                 meta.reserveCapacity(batch.count)
 
                 for (ip, port) in batch {
-                    if aliveHosts.contains(ip) { continue }
                     let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
                     guard fd >= 0 else { continue }
                     let flags = fcntl(fd, F_GETFL, 0)
@@ -414,18 +461,18 @@ final class DeviceDiscovery {
                         }
                     }
                     if rc == 0 {
-                        aliveHosts.insert(ip)
+                        openByHost[ip, default: []].insert(port)
                         close(fd)
                     } else if errno == EINPROGRESS {
                         pfds.append(pollfd(fd: fd, events: Int16(POLLOUT), revents: 0))
-                        meta.append(ip)
+                        meta.append((ip, port))
                     } else {
                         close(fd)
                     }
                 }
 
                 if !pfds.isEmpty {
-                    let deadlineMs = DispatchTime.now().uptimeNanoseconds / 1_000_000 + 320
+                    let deadlineMs = DispatchTime.now().uptimeNanoseconds / 1_000_000 + timeoutMs
                     var pending = pfds.count
                     while pending > 0 {
                         let nowMs = DispatchTime.now().uptimeNanoseconds / 1_000_000
@@ -440,7 +487,7 @@ final class DeviceDiscovery {
                                     var sockErr: Int32 = 0
                                     var errLen = socklen_t(MemoryLayout<Int32>.size)
                                     if getsockopt(pfds[i].fd, SOL_SOCKET, SO_ERROR, &sockErr, &errLen) == 0 && sockErr == 0 {
-                                        aliveHosts.insert(meta[i])
+                                        openByHost[meta[i].ip, default: []].insert(meta[i].port)
                                     }
                                 }
                                 close(pfds[i].fd)
@@ -454,7 +501,7 @@ final class DeviceDiscovery {
                     }
                 }
             }
-            return aliveHosts
+            return openByHost
         }.value
     }
 
@@ -522,7 +569,7 @@ final class DeviceDiscovery {
         }.value
     }
 
-    /// Sends UDP SSDP M-SEARCH probes for Roku ECP, Samsung RemoteControlReceiver, and DIAL/SSDP devices.
+    /// Sends UDP SSDP M-SEARCH probes for Roku ECP, Samsung, LG webOS, and DIAL/SSDP devices.
     private static func browseSSDPHosts(timeoutSeconds: TimeInterval) async -> (hosts: Set<String>, locationsByHost: [String: Set<String>]) {
         await Task.detached(priority: .utility) {
             let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
@@ -596,7 +643,7 @@ final class DeviceDiscovery {
         }.value
     }
 
-    /// Uses NetServiceBrowser for `_airplay._tcp.`, `_companion-link._tcp.`, and `_amzn-wplay._tcp.`.
+    /// Uses NetServiceBrowser for Apple TV, Fire TV, Android/Google TV, and Vizio Bonjour services.
     private static func browseBonjourHosts(timeoutSeconds: TimeInterval) async -> Set<String> {
         await withCheckedContinuation { cont in
             let resolver = BonjourResolver(timeout: timeoutSeconds) { hosts in
