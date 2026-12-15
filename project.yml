@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.americandigitalservices
   deploymentTarget:
     macOS: "14.0"
+    iOS: "17.0"
   xcodeVersion: "16.0"
 
 settings:
@@ -75,3 +76,51 @@ targets:
         CODE_SIGN_IDENTITY: "Apple Development"
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/DansTVRemote.app/Contents/MacOS/DansTVRemote
         BUNDLE_LOADER: $(TEST_HOST)
+
+  DansTVRemoteiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources/DansTVRemote
+        excludes:
+          - DansTVRemoteApp.swift
+          - Input/**
+          - Views/RemoteWindowBridge.swift
+      - path: Sources/DansTVRemoteiOS
+      - path: Resources/Assets.xcassets
+    info:
+      path: Resources/Info-iOS.plist
+      properties:
+        CFBundleDisplayName: Dan's TV Remote
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Dan's TV Remote needs local network access to discover and control Apple TV, Samsung, LG, Roku, Fire TV, Google TV, Vizio, and Sony TVs on your Wi-Fi.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSBonjourServices:
+          - _companion-link._tcp
+          - _airplay._tcp
+          - _amzn-wplay._tcp
+          - _androidtvremote2._tcp
+          - _viziocast._tcp
+    settings:
+      base:
+        PRODUCT_NAME: DansTVRemote
+        PRODUCT_BUNDLE_IDENTIFIER: com.americandigitalservices.DansTVRemote
+        DEVELOPMENT_TEAM: 9ZXF22A8H2
+        CODE_SIGN_STYLE: Automatic
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO

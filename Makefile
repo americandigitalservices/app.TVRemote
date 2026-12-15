@@ -8,7 +8,7 @@ TEAM_ID ?= 9ZXF22A8H2
 NOTARY_PROFILE ?= notary-profile
 
 .DEFAULT_GOAL := help
-.PHONY: help build test unit-test dmg release publish release-publish clean
+.PHONY: help build test unit-test ios ios-device dmg release publish release-publish clean
 
 ## Show available make commands
 help:
@@ -53,6 +53,16 @@ test: build
 ## Run XCTest unit test suite
 unit-test:
 	xcodebuild -project DansTVRemote.xcodeproj -scheme DansTVRemote -derivedDataPath DerivedData -allowProvisioningUpdates test
+
+## Build iOS app for iPhone Simulator
+ios:
+	xcodegen generate
+	xcodebuild -project DansTVRemote.xcodeproj -scheme DansTVRemoteiOS -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData build
+
+## Build signed iOS app for physical iPhone/iPad
+ios-device:
+	xcodegen generate
+	xcodebuild -project DansTVRemote.xcodeproj -scheme DansTVRemoteiOS -destination 'generic/platform=iOS' -derivedDataPath DerivedData -allowProvisioningUpdates build
 
 ## Build signed drag-to-Applications DMG (auto-uses Developer ID if installed)
 dmg:
