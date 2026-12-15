@@ -8,7 +8,7 @@ TEAM_ID ?= 9ZXF22A8H2
 NOTARY_PROFILE ?= notary-profile
 
 .DEFAULT_GOAL := help
-.PHONY: help build test unit-test ios ios-device dmg release publish release-publish clean
+.PHONY: help build test unit-test ios ios-device ios-deploy dmg release publish release-publish clean
 
 ## Show available make commands
 help:
@@ -24,6 +24,8 @@ help:
 	@echo "Examples:"
 	@echo "  make build"
 	@echo "  make test"
+	@echo "  make ios-deploy"
+	@echo "  make ios-deploy DEVICE=\"My iPhone\""
 	@echo "  make dmg VERSION=1.0.1"
 	@echo "  make release VERSION=1.0.1"
 	@echo "  make release publish VERSION=1.0.1"
@@ -63,6 +65,10 @@ ios:
 ios-device:
 	xcodegen generate
 	xcodebuild -project DansTVRemote.xcodeproj -scheme DansTVRemoteiOS -destination 'generic/platform=iOS' -derivedDataPath DerivedData -allowProvisioningUpdates build
+
+## Build and install iOS app onto local network / USB developer devices (optional: DEVICE=name)
+ios-deploy:
+	TEAM_ID="$(TEAM_ID)" DEVICE="$(DEVICE)" ./deploy_ios.sh
 
 ## Build signed drag-to-Applications DMG (auto-uses Developer ID if installed)
 dmg:
