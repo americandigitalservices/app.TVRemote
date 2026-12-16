@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 18" width="24" height="18">
+  <!-- Monochrome macOS Menu Bar Template Icon (Universal Control Dial + Broadcast Waves) -->
+  <!-- Outer Control Wheel Ring with 4 Directional Dots -->
+  <circle cx="9" cy="9" r="7.2" fill="none" stroke="#000000" stroke-width="1.65"/>
+
+  <!-- 4 Cardinal Directional Ticks on Inner Rim -->
+  <circle cx="9" cy="3.65" r="0.8" fill="#000000"/>
+  <circle cx="9" cy="14.35" r="0.8" fill="#000000"/>
+  <circle cx="3.65" cy="9" r="0.8" fill="#000000"/>
+  <circle cx="14.35" cy="9" r="0.8" fill="#000000"/>
+
+  <!-- Centered Rounded Play Triangle -->
+  <path d="M 7.55 6.45 C 7.55 6.08 7.96 5.86 8.27 6.06 L 11.75 8.58 C 12.02 8.78 12.02 9.22 11.75 9.42 L 8.27 11.94 C 7.96 12.14 7.55 11.92 7.55 11.55 Z" fill="#000000"/>
+
+  <!-- Wireless Signal Arcs Radiating Right -->
+  <path d="M 18.0 5.4 A 4.8 4.8 0 0 1 18.0 12.6" fill="none" stroke="#000000" stroke-width="1.55" stroke-linecap="round"/>
+  <path d="M 20.5 3.2 A 7.6 7.6 0 0 1 20.5 14.8" fill="none" stroke="#000000" stroke-width="1.55" stroke-linecap="round"/>
+</svg>

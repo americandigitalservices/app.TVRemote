@@ -1,121 +1,213 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <!-- macOS Squircle Background Gradient -->
-    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1E2030"/>
-      <stop offset="50%" stop-color="#11131E"/>
-      <stop offset="100%" stop-color="#090A10"/>
+    <!-- Full-bleed Edge-to-Edge Obsidian-to-Royal-Indigo Background -->
+    <linearGradient id="bgBase" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0D121B"/>
+      <stop offset="48%" stop-color="#111524"/>
+      <stop offset="100%" stop-color="#1E1432"/>
     </linearGradient>
 
-    <!-- Ambient Indigo/Cyan Glow -->
-    <radialGradient id="ambientGlow" cx="50%" cy="32%" r="55%">
-      <stop offset="0%" stop-color="#5B8CFF" stop-opacity="0.42"/>
-      <stop offset="45%" stop-color="#6C4DFF" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#090A10" stop-opacity="0"/>
+    <!-- Soft Ambient Studio Backlights -->
+    <radialGradient id="glowLeftCyan" cx="28%" cy="54%" r="48%">
+      <stop offset="0%" stop-color="#2BCBFF" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#2268D8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0D121B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowRightViolet" cx="76%" cy="62%" r="52%">
+      <stop offset="0%" stop-color="#7E42FF" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#4A2298" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0D121B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowTopSignal" cx="50%" cy="17%" r="28%">
+      <stop offset="0%" stop-color="#62EEFF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#0D121B" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Subtle Rim Light -->
-    <linearGradient id="rimGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#93B8FF" stop-opacity="0.55"/>
-      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.12"/>
-      <stop offset="100%" stop-color="#56D8FF" stop-opacity="0.35"/>
+    <!-- Brushed Titanium Control Wheel Metal Gradients -->
+    <linearGradient id="titaniumBase" x1="0.12" y1="0.06" x2="0.88" y2="0.94">
+      <stop offset="0%" stop-color="#9CA2AC"/>
+      <stop offset="22%" stop-color="#5B606A"/>
+      <stop offset="48%" stop-color="#3C4049"/>
+      <stop offset="72%" stop-color="#6A707B"/>
+      <stop offset="100%" stop-color="#343841"/>
+    </linearGradient>
+    <linearGradient id="titaniumSheenA" x1="0.0" y1="0.2" x2="1.0" y2="0.8">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="24%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="50%" stop-color="#000000" stop-opacity="0.18"/>
+      <stop offset="76%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.20"/>
+    </linearGradient>
+    <linearGradient id="titaniumSheenB" x1="0.85" y1="0.05" x2="0.15" y2="0.95">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="30%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+      <stop offset="68%" stop-color="#000000" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+    </linearGradient>
+    <linearGradient id="outerChamfer" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#E4EAF2" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#7B828E" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#22262E" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="innerWellEdge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141822"/>
+      <stop offset="55%" stop-color="#2D323E"/>
+      <stop offset="100%" stop-color="#9CA4B2" stop-opacity="0.65"/>
     </linearGradient>
 
-    <!-- Brushed Aluminum Remote Body -->
-    <linearGradient id="remoteBody" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#E8ECF2"/>
-      <stop offset="35%" stop-color="#C8CFD9"/>
-      <stop offset="75%" stop-color="#9CA4B2"/>
-      <stop offset="100%" stop-color="#7B8392"/>
+    <!-- Electric Cyan-to-Violet Inner Rim Light -->
+    <linearGradient id="neonRing" x1="0.15" y1="0.1" x2="0.85" y2="0.9">
+      <stop offset="0%" stop-color="#6AF2FF"/>
+      <stop offset="42%" stop-color="#58B6FF"/>
+      <stop offset="78%" stop-color="#A86BFF"/>
+      <stop offset="100%" stop-color="#D484FF"/>
     </linearGradient>
 
-    <!-- Remote Body Edge Highlight -->
-    <linearGradient id="remoteEdge" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9"/>
-      <stop offset="100%" stop-color="#4A5160" stop-opacity="0.6"/>
+    <!-- Glossy Dark-Glass Center Dome -->
+    <radialGradient id="glassDome" cx="46%" cy="36%" r="64%">
+      <stop offset="0%" stop-color="#2A3142"/>
+      <stop offset="48%" stop-color="#141824"/>
+      <stop offset="86%" stop-color="#0A0D16"/>
+      <stop offset="100%" stop-color="#1A182D"/>
+    </radialGradient>
+    <linearGradient id="glassSpecular" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#D4E8FF" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="signalArcGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8EF4FF"/>
+      <stop offset="50%" stop-color="#E6FCFF"/>
+      <stop offset="100%" stop-color="#8EF4FF"/>
     </linearGradient>
 
-    <!-- Clickpad Ring Glow -->
-    <linearGradient id="ringGlow" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#38D6FF"/>
-      <stop offset="100%" stop-color="#6E63FF"/>
-    </linearGradient>
+    <!-- Clips -->
+    <clipPath id="wheelAnnulusClip">
+      <path fill-rule="evenodd" d="M 512 224 A 316 316 0 1 0 512 856 A 316 316 0 1 0 512 224 Z M 512 362 A 178 178 0 1 1 512 718 A 178 178 0 1 1 512 362 Z"/>
+    </clipPath>
+    <clipPath id="domeClip">
+      <circle cx="512" cy="540" r="160"/>
+    </clipPath>
 
-    <!-- Dark Tactile Button Fill -->
-    <linearGradient id="btnDark" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#2B2E38"/>
-      <stop offset="100%" stop-color="#171920"/>
-    </linearGradient>
-
-    <!-- Soft Drop Shadow -->
-    <filter id="remoteShadow" x="-25%" y="-15%" width="150%" height="140%">
-      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#000000" flood-opacity="0.65"/>
+    <!-- Filters -->
+    <filter id="wedgeBlur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="24"/>
     </filter>
-    <filter id="clickpadGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="8" result="blur"/>
+    <filter id="wheelShadow" x="-25%" y="-20%" width="150%" height="155%">
+      <feDropShadow dx="0" dy="26" stdDeviation="28" flood-color="#000000" flood-opacity="0.72"/>
+    </filter>
+    <filter id="neonGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="9" result="blur"/>
       <feMerge>
         <feMergeNode in="blur"/>
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
+    <filter id="arcGlow" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="playGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#7EE8FF" flood-opacity="0.35"/>
+    </filter>
   </defs>
 
-  <!-- macOS Rounded Squircle Base (padded 88px per Apple HIG) -->
-  <rect x="88" y="88" width="848" height="848" rx="190" ry="190" fill="url(#bgGrad)"/>
-  <rect x="88" y="88" width="848" height="848" rx="190" ry="190" fill="url(#ambientGlow)"/>
-  <rect x="92" y="92" width="840" height="840" rx="186" ry="186" fill="none" stroke="url(#rimGrad)" stroke-width="5"/>
+  <!-- 1. Full-bleed Edge-to-Edge Dark Glass Canvas (Zero White Margin) -->
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#bgBase)"/>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#glowLeftCyan)"/>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#glowRightViolet)"/>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#glowTopSignal)"/>
 
-  <!-- Subtle Wi-Fi Signal Arcs Behind Top of Remote -->
-  <g fill="none" stroke="url(#ringGlow)" stroke-linecap="round" opacity="0.55">
-    <path d="M 432 204 A 118 118 0 0 1 592 204" stroke-width="10"/>
-    <path d="M 382 162 A 182 182 0 0 1 642 162" stroke-width="8" opacity="0.55"/>
+  <!-- 2. Glowing Cyan Wireless Broadcast Arcs Above Dial -->
+  <g fill="none" stroke-linecap="round" filter="url(#arcGlow)">
+    <path d="M 412 150 A 150 150 0 0 1 612 150" stroke="#45DCFF" stroke-width="22" opacity="0.45"/>
+    <path d="M 412 150 A 150 150 0 0 1 612 150" stroke="url(#signalArcGrad)" stroke-width="17"/>
+    <path d="M 446 192 A 104 104 0 0 1 578 192" stroke="#45DCFF" stroke-width="21" opacity="0.45"/>
+    <path d="M 446 192 A 104 104 0 0 1 578 192" stroke="url(#signalArcGrad)" stroke-width="16"/>
   </g>
 
-  <!-- Tactile Brushed Aluminum Siri Remote -->
-  <g filter="url(#remoteShadow)">
-    <rect x="364" y="216" width="296" height="632" rx="64" ry="64" fill="url(#remoteBody)" stroke="url(#remoteEdge)" stroke-width="4"/>
+  <!-- 3. Precision-Machined Brushed Titanium Circular D-Pad Ring -->
+  <g filter="url(#wheelShadow)">
+    <!-- Outer titanium ring body -->
+    <circle cx="512" cy="540" r="316" fill="url(#titaniumBase)"/>
+  </g>
 
-    <!-- Top Power Button (top-right) -->
-    <circle cx="598" cy="274" r="20" fill="url(#btnDark)"/>
-    <path d="M 598 264 L 598 273 M 591 268 A 9 9 0 1 0 605 268" fill="none" stroke="#DCE6F5" stroke-width="2.8" stroke-linecap="round"/>
-
-    <!-- Outer Clickpad Ring -->
-    <circle cx="512" cy="402" r="106" fill="url(#btnDark)"/>
-    <circle cx="512" cy="402" r="104" fill="none" stroke="url(#ringGlow)" stroke-width="5" filter="url(#clickpadGlow)"/>
-
-    <!-- Directional Dots on Clickpad Ring -->
-    <g fill="#B8CCEC" opacity="0.85">
-      <circle cx="512" cy="318" r="5"/>
-      <circle cx="512" cy="486" r="5"/>
-      <circle cx="428" cy="402" r="5"/>
-      <circle cx="596" cy="402" r="5"/>
+  <!-- Anisotropic Metallic Sheen + Concentric Turned Micro-Grooves -->
+  <g clip-path="url(#wheelAnnulusClip)">
+    <rect x="190" y="218" width="644" height="644" fill="url(#titaniumSheenA)"/>
+    <rect x="190" y="218" width="644" height="644" fill="url(#titaniumSheenB)"/>
+    <!-- Smooth brushed radial metallic specular sheen -->
+    <g filter="url(#wedgeBlur)">
+      <path d="M 512 540 L 160 260 L 380 160 Z" fill="#FFFFFF" opacity="0.16"/>
+      <path d="M 512 540 L 864 820 L 644 920 Z" fill="#FFFFFF" opacity="0.13"/>
+      <path d="M 512 540 L 660 170 L 870 380 Z" fill="#000000" opacity="0.16"/>
+      <path d="M 512 540 L 154 700 L 364 910 Z" fill="#000000" opacity="0.18"/>
     </g>
-
-    <!-- Center Select Touchpad -->
-    <circle cx="512" cy="402" r="62" fill="#1C1F2A" stroke="#3B4256" stroke-width="3"/>
-
-    <!-- Back (<) & TV/Home Buttons -->
-    <circle cx="446" cy="566" r="34" fill="url(#btnDark)"/>
-    <path d="M 452 554 L 439 566 L 452 578" fill="none" stroke="#E4ECF8" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-
-    <circle cx="578" cy="566" r="34" fill="url(#btnDark)"/>
-    <rect x="562" y="555" width="32" height="20" rx="4" fill="none" stroke="#E4ECF8" stroke-width="3.6"/>
-    <line x1="570" y1="581" x2="586" y2="581" stroke="#E4ECF8" stroke-width="3.6" stroke-linecap="round"/>
-
-    <!-- Play/Pause & Mute (Left Column) + Volume Rocker (Right Column) -->
-    <circle cx="446" cy="662" r="34" fill="url(#btnDark)"/>
-    <polygon points="434,653 446,662 434,671" fill="#E4ECF8"/>
-    <rect x="450" y="653" width="4.5" height="18" rx="1.5" fill="#E4ECF8"/>
-    <rect x="458" y="653" width="4.5" height="18" rx="1.5" fill="#E4ECF8"/>
-
-    <circle cx="446" cy="758" r="34" fill="url(#btnDark)"/>
-    <path d="M 436 753 L 443 753 L 451 746 L 451 770 L 443 763 L 436 763 Z" fill="#E4ECF8"/>
-    <line x1="457" y1="752" x2="467" y2="764" stroke="#E4ECF8" stroke-width="3.2" stroke-linecap="round"/>
-    <line x1="467" y1="752" x2="457" y2="764" stroke="#E4ECF8" stroke-width="3.2" stroke-linecap="round"/>
-
-    <!-- Volume Rocker Pill -->
-    <rect x="544" y="628" width="68" height="164" rx="34" fill="url(#btnDark)"/>
-    <path d="M 578 652 L 578 674 M 567 663 L 589 663" stroke="#E4ECF8" stroke-width="4" stroke-linecap="round"/>
-    <line x1="567" y1="758" x2="589" y2="758" stroke="#E4ECF8" stroke-width="4" stroke-linecap="round"/>
+    <!-- Concentric machined lathe rings -->
+    <g fill="none" stroke-width="1.4">
+      <circle cx="512" cy="540" r="192" stroke="#FFFFFF" opacity="0.08"/>
+      <circle cx="512" cy="540" r="204" stroke="#000000" opacity="0.11"/>
+      <circle cx="512" cy="540" r="216" stroke="#FFFFFF" opacity="0.07"/>
+      <circle cx="512" cy="540" r="228" stroke="#000000" opacity="0.10"/>
+      <circle cx="512" cy="540" r="240" stroke="#FFFFFF" opacity="0.08"/>
+      <circle cx="512" cy="540" r="252" stroke="#000000" opacity="0.10"/>
+      <circle cx="512" cy="540" r="264" stroke="#FFFFFF" opacity="0.07"/>
+      <circle cx="512" cy="540" r="276" stroke="#000000" opacity="0.11"/>
+      <circle cx="512" cy="540" r="288" stroke="#FFFFFF" opacity="0.08"/>
+      <circle cx="512" cy="540" r="300" stroke="#000000" opacity="0.12"/>
+    </g>
   </g>
+
+  <!-- Crisp Outer Bevel & Inner Recessed Bevel -->
+  <circle cx="512" cy="540" r="313" fill="none" stroke="url(#outerChamfer)" stroke-width="6"/>
+  <circle cx="512" cy="540" r="304" fill="none" stroke="#181B22" stroke-width="2" opacity="0.55"/>
+  <circle cx="512" cy="540" r="184" fill="none" stroke="url(#innerWellEdge)" stroke-width="8"/>
+
+  <!-- 4. Engraved 4-Way Directional Chevrons (Dark Recessed Groove + Crisp Rim Highlight) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Subtle lower bevel highlight -->
+    <g stroke="#FFFFFF" stroke-width="11" opacity="0.22" transform="translate(0, 2.5)">
+      <path d="M 486 308 L 512 282 L 538 308"/>
+      <path d="M 486 772 L 512 798 L 538 772"/>
+      <path d="M 280 514 L 254 540 L 280 566"/>
+      <path d="M 744 514 L 770 540 L 744 566"/>
+    </g>
+    <!-- Primary engraved chevron stroke -->
+    <g stroke="#181C24" stroke-width="11">
+      <path d="M 486 308 L 512 282 L 538 308"/>
+      <path d="M 486 772 L 512 798 L 538 772"/>
+      <path d="M 280 514 L 254 540 L 280 566"/>
+      <path d="M 744 514 L 770 540 L 744 566"/>
+    </g>
+    <!-- Fine inner metallic sheen inside groove -->
+    <g stroke="#505868" stroke-width="3" opacity="0.65">
+      <path d="M 486 308 L 512 282 L 538 308"/>
+      <path d="M 486 772 L 512 798 L 538 772"/>
+      <path d="M 280 514 L 254 540 L 280 566"/>
+      <path d="M 744 514 L 770 540 L 744 566"/>
+    </g>
+  </g>
+
+  <!-- 5. Electric Cyan-to-Violet Inner Rim Glow -->
+  <circle cx="512" cy="540" r="176" fill="#0B0E17"/>
+  <circle cx="512" cy="540" r="173" fill="none" stroke="url(#neonRing)" stroke-width="10" filter="url(#neonGlow)"/>
+  <circle cx="512" cy="540" r="173" fill="none" stroke="#FFFFFF" stroke-width="2.2" opacity="0.55"/>
+
+  <!-- 6. Glossy Dark-Glass Center Select Dome -->
+  <circle cx="512" cy="540" r="160" fill="url(#glassDome)"/>
+  <g clip-path="url(#domeClip)">
+    <!-- Upper curved glass specular reflection -->
+    <ellipse cx="512" cy="456" rx="126" ry="74" fill="url(#glassSpecular)"/>
+    <!-- Subtle inner violet-cyan rim bounce along bottom -->
+    <circle cx="512" cy="540" r="154" fill="none" stroke="url(#neonRing)" stroke-width="6" opacity="0.22"/>
+  </g>
+  <circle cx="512" cy="540" r="159.5" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.16"/>
+
+  <!-- 7. Luminous White Rounded Play Triangle (Optically Centered) -->
+  <path d="M 480 474 C 480 465 490 460 498 465 L 594 529 C 601 534 601 546 594 551 L 498 615 C 490 620 480 615 480 606 Z"
+        fill="#FFFFFF"
+        filter="url(#playGlow)"/>
 </svg>

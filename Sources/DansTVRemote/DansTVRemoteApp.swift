@@ -9,7 +9,7 @@ struct DansTVRemoteApp: App {
     @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some Scene {
-        MenuBarExtra("Dan's TV Remote", systemImage: "appletvremote.gen4.fill") {
+        MenuBarExtra("Dan's TV Remote", image: "MenuBarIcon") {
             RemoteView(
                 controller: controller,
                 isFloatingWindow: false,
