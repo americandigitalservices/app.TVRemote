@@ -45,6 +45,7 @@ final class CredentialStore {
            let decoded = try? JSONDecoder().decode([String: StoredDeviceCredentials].self, from: data) {
             credentialsByDeviceId = decoded
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: credsFile.path)
+            markExcludedFromBackup(credsFile)
         }
         if let data = try? Data(contentsOf: hostsFile),
            let decoded = try? JSONDecoder().decode([String].self, from: data) {
@@ -119,6 +120,14 @@ final class CredentialStore {
         if let data = try? JSONEncoder().encode(credentialsByDeviceId) {
             try? data.write(to: credsFile, options: [.atomic])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: credsFile.path)
+            markExcludedFromBackup(credsFile)
         }
+    }
+
+    private func markExcludedFromBackup(_ url: URL) {
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
     }
 }

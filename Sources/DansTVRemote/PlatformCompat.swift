@@ -98,7 +98,7 @@ enum PlatformHaptics {
 
 extension View {
     func platformHelp(_ text: String) -> some View {
-        self
+        self.accessibilityLabel(text)
     }
 
     func platformLinkButton(color: Color? = nil) -> some View {

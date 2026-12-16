@@ -5,7 +5,7 @@ import Darwin
 
 /// Trusts self-signed certificates strictly for local private-network (RFC1918 / .local) TVs.
 final class LocalLANTrustDelegate: NSObject, URLSessionDelegate {
-    private static func isPrivateLANHost(_ host: String) -> Bool {
+    static func isPrivateLANHost(_ host: String) -> Bool {
         if host.hasSuffix(".local") || host == "localhost" || host == "127.0.0.1" {
             return true
         }

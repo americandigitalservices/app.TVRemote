@@ -518,6 +518,7 @@ private final class MutualTLSSocket: @unchecked Sendable {
 
         let captureQueue = self.queue
         let box = CertBox()
+        let isLocalLAN = LocalLANTrustDelegate.isPrivateLANHost(host)
         sec_protocol_options_set_verify_block(
             tlsOpts.securityProtocolOptions,
             { _, trust, completion in
@@ -526,7 +527,8 @@ private final class MutualTLSSocket: @unchecked Sendable {
                    let leaf = chain.first {
                     box.set(SecCertificateCopyData(leaf) as Data)
                 }
-                completion(true)
+                // Only accept self-signed TV certificates on local private RFC1918 / .local networks.
+                completion(isLocalLAN)
             },
             captureQueue
         )
