@@ -141,11 +141,15 @@ struct RemoteView: View {
     var isFloatingWindow: Bool = false
     var onToggleFloating: (() -> Void)? = nil
 
-    @State private var selectedTab: RemoteTab = .remote
+    @State private var selectedTab: RemoteTab = {
+        if CommandLine.arguments.contains("--demo-tab-tv") { return .tvControls }
+        if CommandLine.arguments.contains("--demo-tab-apps") { return .apps }
+        return .remote
+    }()
     @State private var showDevicePicker = false
     @State private var showKeyboardBar = false
     @State private var showShortcutsSheet = false
-    @State private var showTVExtrasPanel = false
+    @State private var showTVExtrasPanel = CommandLine.arguments.contains("--demo-extras")
     @State private var textInput = ""
     @State private var manualIP = ""
     @State private var pinInput = ""
@@ -433,7 +437,7 @@ struct RemoteView: View {
 
     private var ipadDashboard: some View {
         GeometryReader { geo in
-            let isLandscape = geo.size.width >= 900
+            let isLandscape = geo.size.width > geo.size.height && geo.size.width >= 900
             let showThreeColumns = isLandscape && hasExtendedControls
             let remoteColWidth = showThreeColumns
                 ? min(380, max(320, geo.size.width * 0.32))

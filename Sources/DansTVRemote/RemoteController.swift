@@ -227,6 +227,12 @@ final class RemoteController: ObservableObject {
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         #endif
         installWakeObserver()
+        if CommandLine.arguments.contains("--demo") {
+            Task {
+                await connectDemoTV()
+            }
+            return
+        }
         Task {
             await scanDevices()
             await autoConnectLastDeviceIfAvailable()
