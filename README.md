@@ -2,83 +2,132 @@
   <img src="docs/app-icon.png" width="128" alt="Dan's TV Remote App Icon" />
 </p>
 
-<h1 align="center">Dan's TV Remote for macOS</h1>
+<h1 align="center">Dan's TV Remote</h1>
 
 <p align="center">
-  A lightweight, <strong>100% pure native Swift</strong> macOS menu bar & floating remote for Apple TV (tvOS 15+) — zero external dependencies, speaking Companion Link and AirPlay 2 / MRP natively over your local Wi-Fi.
+  A fast, <strong>100% pure native Swift</strong> universal Wi-Fi TV remote for <strong>macOS, iPhone, and iPad</strong> — zero third-party dependencies, zero ads, zero tracking, controlling 8 smart TV ecosystems directly over your local network.
 </p>
 
+---
+
+## Screenshots
+
+### macOS — Menu Bar Popover, Floating Remote & Side-by-Side TV Controls
 <p align="center">
-  <img src="docs/screenshot-remote.png" width="320" alt="Dan's TV Remote Screenshot" />
+  <img src="docs/screenshot-macos.png" height="440" alt="Dan's TV Remote on macOS" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshot-macos-extras.png" height="440" alt="Dan's TV Remote on macOS with Side-by-Side Extended TV Controls" />
 </p>
+
+### iPhone — Responsive Layout & Extended TV Controls
+<p align="center">
+  <img src="docs/screenshot-iphone.png" height="460" alt="Dan's TV Remote on iPhone 17 Pro Max" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshot-iphone-tv.png" height="460" alt="Dan's TV Remote Extended TV Controls on iPhone" />
+</p>
+
+### iPad — Adaptive 3-Column Landscape Dashboard *(2 Columns in Portrait)*
+<p align="center">
+  <img src="docs/screenshot-ipad.png" width="760" alt="Dan's TV Remote 3-Column Landscape Dashboard on iPad Pro" />
+</p>
+
+---
+
+## Supported TV Platforms
+
+| Platform | Protocol | Pairing | Now Playing | App Grid | Extended TV Controls | Wake-on-LAN |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| **Apple TV** *(tvOS 15+)* | Companion Link + AirPlay 2 / MRP | 1-PIN (HAP SRP-6a) | Live + Scrubbing | Full + Icons | — | Wake via Companion |
+| **Samsung Smart TV** *(Tizen 2016+)* | Local WebSocket (`:8001` / `:8002`) | On-TV Allow | — | Curated + Launch | Full (HDMI, Ch, Num, Color) | Yes |
+| **Samsung Smart TV** *(2014–2015 H/J)* | Encrypted SmartView (`:8080` / `:8000`) | 4-Digit PIN (SPC) | — | Curated + Launch | Full (HDMI, Ch, Num, Color) | Yes |
+| **LG webOS** | SSAP WebSocket (`:3000` / `:3001`) | On-TV Allow | Active App | Full + TV Icons | Full (Inputs, Ch, Num, Color) | Yes |
+| **Roku** | ECP HTTP (`:8060`) | None (Instant) | Active App | Full + TV Icons | Full (HDMI, Ch, Playback) | — |
+| **Amazon Fire TV** | Native Wake/Remote + Optional ADB | PIN / ADB Auth | ADB Mode | Full (ADB) | Inputs, Channels, Guide | — |
+| **Google TV / Android TV** | Android TV Remote v2 TLS + Optional ADB | 6-Char Hex PIN | ADB Mode | Full | Full (Inputs, Ch, Num, Color) | — |
+| **Vizio SmartCast** | Local REST HTTPS (`:7345`) | 4-Digit PIN | — | Curated + Launch | Full (Inputs, Ch, Num, CC) | — |
+| **Sony Bravia** | IRCC SOAP + REST (`:80`) | Pre-Shared Key (PSK) | — | Full + Icons | Full (HDMI, Ch, Num, Color) | Yes |
 
 ---
 
 ## Features
 
-* **Menu bar popover + always-on-top floating remote** (toggle from anywhere with **`⌥⌘T`**; remembers window position across Spaces)
-* **60Hz continuous touchpad + D-pad** with velocity-based inertia scrolling
-* **Full Mac keyboard support** — hold Arrow keys to scroll continuously, `Return` (Select), `Esc` (Back / hold for Home), `Space` (Play/Pause), `+`/`-` (Volume), `M` (HDMI-CEC Mute), `K` (Live Keyboard)
-* **Live incremental keyboard typing** — streams characters straight into Apple TV search bars as you type, with atomic backspace replacement and TV focus detection
-* **Now Playing** — live artwork, title, playback state, and interactive scrub bar via native AirPlay 2 / MRP
-* **Visual App Launcher** — grid of installed tvOS apps with App Store icons (cached locally) and drag-to-reorder
-* **Single-PIN pairing** — automatically reuses Companion Link credentials on AirPlay/MRP when allowed (falling back to a second PIN only if required)
-* **Auto-reconnect & Launch at Login** — stays alive in the background and reconnects to your last Apple TV automatically
+### Built Once, Tailored for Every Apple Device
+* **macOS:** Custom monochrome template menu bar icon + always-on-top floating remote (`⌥⌘T` global hotkey across Spaces), side-by-side Extended TV Controls drawer, 2-finger trackpad scrolling over the clickpad, full keyboard navigation (hold arrows to repeat, `Return`, `Esc`, `Space`, `+`/`-`, `M`, `K`), optional Mac hardware media-key capture, and Launch at Login.
+* **iPhone:** Responsive layout that scales cleanly from compact phones up to Pro Max displays, unified single-finger clickpad (tap edges to navigate, hold to repeat, drag/swipe to scroll), swipeable `Remote | TV | Apps` tabs, and a pinned compact Navigation & Volume strip above Extended TV Controls.
+* **iPad:** Adaptive **3-column landscape dashboard** (Remote, Extended TV Controls, and Apps visible simultaneously) that automatically collapses into a spacious **2-column portrait layout** and supports Split View / Slide Over.
+
+### Media, Apps & Input
+* **Live Now Playing:** Shows current app, artwork, title/artist, playback state, and an interactive scrub bar (with strict FIFO MRP handling on Apple TV so suspended background apps never hijack Now Playing on reload).
+* **Visual App Launcher:** Installed app grid with official artwork (from the TV directly or Apple's iTunes Lookup API), custom cross-platform icons for built-in tvOS system apps (*Computers*, *Search*, *Settings*, *App Store*, *Sing*), live search filtering, and drag-to-reorder.
+* **Extended TV Controls:** Dedicated controls for non-Apple TVs — HDMI 1–4 & Source switching, Menu/Guide/Info/CC/Tools/Exit, Channel ± / Prev CH, dedicated media transport keys, Color A/B/C/D buttons, and a full 0–9 Number Pad.
+* **Live Keyboard:** Stream text straight into TV search bars with incremental typing, backspace, and automatic TV keyboard-focus detection.
+* **Offline Demo TV Mode:** Try the full remote, Now Playing scrubbing, Extended TV Controls, and App Grid from **Select TV → Try Demo TV** without any TV on your network.
+
+### Multi-Layer Local Discovery
+Home routers and mesh Wi-Fi networks frequently drop multicast mDNS packets. [`DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift) combines **4 discovery layers** so your TVs are found reliably:
+1. **Bonjour (`NWBrowser`):** Browses `_companion-link._tcp`, `_airplay._tcp`, `_raop._tcp`, `_amzn-wplay._tcp`, `_androidtvremote2._tcp`, `_googlecast._tcp`, `_viziocast._tcp`, and `_samsungmsf._tcp`.
+2. **SSDP Multicast (`239.255.255.250:1900`):** Discovers Roku ECP, Samsung, LG webOS, and DIAL TVs.
+3. **ARP / Paced Local Subnet Probing:** Probes active LAN neighbors directly over unicast TCP with strict port verification.
+4. **Cached Device Metadata & Manual IP:** Remembers paired TVs (brand, model, ports, MAC address for Wake-on-LAN) so sleeping TVs remain reachable and identifiable across scans.
+
+### 100% Local & Private
+* No account, no cloud relay, no analytics, and no ads — all commands and credentials remain strictly on your device and local Wi-Fi. See [PRIVACY.md](PRIVACY.md).
 
 ---
 
-## Why This Finds Apple TVs That `itsytv` Misses
+## Install or Build from Source
 
-Many home routers, mesh Wi-Fi networks, and Wi-Fi ↔ Ethernet bridges filter or drop **multicast mDNS (Bonjour)** packets.
+Pre-built **Developer ID signed & Apple-notarized macOS DMGs** are published on [GitHub Releases](https://github.com/americandigitalservices/app.TVRemote/releases).
 
-Tools like `itsytv` rely exclusively on multicast `_companion-link._tcp.local.` browsing (and require the `rpFl` TXT flag `0x4000` to resolve within a 5-second retry window) with no manual IP or unicast fallback — so on networks that drop multicast mDNS, the Apple TV never appears at all.
-
-This app uses a **4-layer native discovery pipeline** ([`DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift)):
-
-1. **Dual Bonjour browsing** — listens for both `_airplay._tcp.` and `_companion-link._tcp.` simultaneously (without discarding devices on missing TXT flags).
-2. **Automatic ARP neighbor probing** — reads active local IPv4 neighbors from the Mac's ARP cache and probes them directly over unicast TCP.
-3. **Direct unicast RTSP `/info` probe (port `7000`)** — fetches the Apple TV's real name, model (`AppleTV14,1`, etc.), tvOS version, and device ID directly from the device without needing multicast mDNS.
-4. **Manual IP entry + saved known hosts** — enter an IP once (e.g. `192.168.1.50`) and it is remembered in `~/.config/apple-tv-remote/known_hosts.json` for instant discovery on every launch.
-
----
-
-## Build & Run
-
-Requires **macOS 14+** and **Xcode 16+** (optional: `brew install xcodegen` if editing `project.yml`).
+To build locally (requires **macOS 14+**, **Xcode 16+**, and `brew install xcodegen` if editing `project.yml`):
 
 ```bash
-# Open in Xcode
-open DansTVRemote.xcodeproj
-
-# Build signed local Release app (DansTVRemote.app)
+# Show all make commands
 make
 
-# Build and launch (replaces any running instance)
+# Build signed local macOS Release app (DansTVRemote.app)
+make build
+
+# Build and launch macOS app (replaces any running instance)
 make test
 
-# Build signed drag-to-Applications DMG (dist/DansTVRemote-1.0.0.dmg)
-make dmg
+# Run the XCTest unit test suite
+make unit-test
+
+# Build iOS/iPadOS app for iOS Simulator
+make ios
+
+# Build and deploy iOS/iPadOS app to local Wi-Fi / USB developer devices
+make ios-deploy
+
+# Build signed macOS drag-to-Applications DMG
+make dmg VERSION=1.5.0
+
+# Build notarized & stapled Release DMG and publish to GitHub Releases
+make release publish VERSION=1.5.0
 ```
 
-> **Note:** Update `DEVELOPMENT_TEAM` in `project.yml` (and `SIGN_IDENTITY` when running `./build_dmg.sh`) to your own Apple Development team if building on another Mac.
+> **Note:** Update `DEVELOPMENT_TEAM` in [`project.yml`](project.yml) (and `TEAM_ID` / `NOTARY_PROFILE` in [`Makefile`](Makefile)) to your own Apple Developer team when signing on another Mac.
 
 ---
 
 ## Architecture
 
-Zero SwiftPM dependencies — built entirely on Apple system frameworks (`SwiftUI`, `AppKit`, `Network`, `CryptoKit`, `Carbon`, `ServiceManagement`):
+Zero SwiftPM or CocoaPods dependencies — built purely on Apple system frameworks (`SwiftUI`, `Network`, `CryptoKit`, `CommonCrypto`, `Security`, `AppKit` / `UIKit`, `Carbon`, `ServiceManagement`):
 
-* [`Sources/DansTVRemote/Protocol/BigUInt.swift`](Sources/DansTVRemote/Protocol/BigUInt.swift) & [`HAPCrypto.swift`](Sources/DansTVRemote/Protocol/HAPCrypto.swift) — 3072-bit SRP-6a, TLV8, Curve25519/Ed25519, ChaCha20-Poly1305, HKDF-SHA512, and HAPSession framing
-* [`Sources/DansTVRemote/Protocol/OPACK.swift`](Sources/DansTVRemote/Protocol/OPACK.swift) & [`CompanionClient.swift`](Sources/DansTVRemote/Protocol/CompanionClient.swift) — Companion Link protocol (HID buttons, 60Hz touch streaming, live RTI keyboard, apps, keep-alive)
-* [`Sources/DansTVRemote/Protocol/MiniProtobuf.swift`](Sources/DansTVRemote/Protocol/MiniProtobuf.swift) & [`AirPlayMRPClient.swift`](Sources/DansTVRemote/Protocol/AirPlayMRPClient.swift) — AirPlay 2 RTSP/Event/DataStream tunnel + MRP Protobuf Now Playing, artwork, seek, and HDMI-CEC mute
-* [`Sources/DansTVRemote/DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift) — Bonjour + ARP + unicast `/info` discovery
-* [`Resources/AppIcon.svg`](Resources/AppIcon.svg) & [`Resources/DMGIcon.svg`](Resources/DMGIcon.svg) — Scalable vector icon sources
+* **Apple TV:** [`BigUInt.swift`](Sources/DansTVRemote/Protocol/BigUInt.swift), [`HAPCrypto.swift`](Sources/DansTVRemote/Protocol/HAPCrypto.swift), [`OPACK.swift`](Sources/DansTVRemote/Protocol/OPACK.swift), [`CompanionClient.swift`](Sources/DansTVRemote/Protocol/CompanionClient.swift), [`MiniProtobuf.swift`](Sources/DansTVRemote/Protocol/MiniProtobuf.swift), [`AirPlayMRPClient.swift`](Sources/DansTVRemote/Protocol/AirPlayMRPClient.swift)
+* **Samsung (Modern & Legacy H/J):** [`SamsungTVClient.swift`](Sources/DansTVRemote/Protocol/SamsungTVClient.swift), [`SamsungEncryptedClient.swift`](Sources/DansTVRemote/Protocol/SamsungEncryptedClient.swift)
+* **LG, Roku, Fire TV, Android TV, Vizio, Sony:** [`LGTVClient.swift`](Sources/DansTVRemote/Protocol/LGTVClient.swift), [`RokuTVClient.swift`](Sources/DansTVRemote/Protocol/RokuTVClient.swift), [`FireTVClient.swift`](Sources/DansTVRemote/Protocol/FireTVClient.swift), [`AndroidTVClient.swift`](Sources/DansTVRemote/Protocol/AndroidTVClient.swift), [`ADBClient.swift`](Sources/DansTVRemote/Protocol/ADBClient.swift), [`VizioTVClient.swift`](Sources/DansTVRemote/Protocol/VizioTVClient.swift), [`SonyBraviaClient.swift`](Sources/DansTVRemote/Protocol/SonyBraviaClient.swift)
+* **Discovery, Persistence & Icons:** [`DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift), [`CredentialStore.swift`](Sources/DansTVRemote/CredentialStore.swift), [`AppIconFetcher.swift`](Sources/DansTVRemote/AppIconFetcher.swift), [`PlatformCompat.swift`](Sources/DansTVRemote/PlatformCompat.swift)
+* **UI & Input:** [`RemoteView.swift`](Sources/DansTVRemote/RemoteView.swift), [`TVExtrasSheet.swift`](Sources/DansTVRemote/Views/TVExtrasSheet.swift), [`RemoteControls.swift`](Sources/DansTVRemote/Views/RemoteControls.swift), [`AppGridComponents.swift`](Sources/DansTVRemote/Views/AppGridComponents.swift), [`NowPlayingArtworkView.swift`](Sources/DansTVRemote/Views/NowPlayingArtworkView.swift), [`Input/`](Sources/DansTVRemote/Input)
+* **Vector Artwork:** [`AppIcon.svg`](Resources/AppIcon.svg), [`DMGIcon.svg`](Resources/DMGIcon.svg), [`MenuBarIcon.svg`](Resources/MenuBarIcon.svg)
 
 ---
 
-## Thank You & Acknowledgements
+## Inspired By & Acknowledgements
 
-Huge thanks to the open-source projects whose ideas and protocol work made this possible:
+Dan's TV Remote started out as a lightweight macOS menu bar remote for Apple TV and grew into a full multi-platform universal smart TV remote across macOS, iPhone, and iPad. Huge thanks to the open-source projects that inspired early ideas and documented local TV protocols:
 
-* **[itsytv-macos](https://github.com/nickustinov/itsytv-macos)** & **[itsytv-core](https://github.com/nickustinov/itsytv-core)** by [@nickustinov](https://github.com/nickustinov) — huge inspiration for several great UX & protocol ideas we adopted here, including reusing Companion credentials on AirPlay for 1-PIN setup, 60Hz continuous touchpad streaming with inertia, atomic live RTI text replacement, iTunes Lookup app icons in a reorderable grid, true keyboard press-and-hold, HDMI-CEC Mute over MRP HID, and Carbon global hotkeys.
-* **[pyatv](https://github.com/postlund/pyatv)** by [@postlund](https://github.com/postlund) — the foundational open-source protocol documentation and reference implementation for Apple TV Companion Link, HAP, OPACK, AirPlay 2, and MRP.
+* **[itsytv-macos](https://github.com/nickustinov/itsytv-macos)** & **[itsytv-core](https://github.com/nickustinov/itsytv-core)** by [@nickustinov](https://github.com/nickustinov) — early inspiration for the original macOS menu bar Apple TV remote concept, including 1-PIN Companion/AirPlay credential reuse, 60Hz touchpad inertia streaming, atomic RTI live typing, reorderable app icons, HDMI-CEC mute over MRP HID, and Carbon global hotkeys (before this project expanded to multi-layer unicast/SSDP discovery, 8 TV brands, extended TV controls, and native iPhone/iPad support).
+* **[pyatv](https://github.com/postlund/pyatv)** by [@postlund](https://github.com/postlund) — foundational open-source protocol documentation and reference implementation for Apple TV Companion Link, HAP, OPACK, AirPlay 2, and MRP.
+* The broader open-source smart TV protocol community (`samsungctl`, `samygo`, `aiowebostv`, `androidtvremote2`, and `pyvizio`) for documenting local-network smart TV control protocols.
