@@ -76,27 +76,54 @@ if [[ -z "$TARGETS" ]]; then
 fi
 
 echo "Target device(s):"
+FIRST_UDID=""
 while IFS=$'\t' read -r ident udid name model transport; do
+    [[ -z "$FIRST_UDID" ]] && FIRST_UDID="$udid"
     echo "  • $name ($model) [$transport] — $udid"
 done <<< "$TARGETS"
 
+build_for_destination() {
+    local dest="$1"
+    xcodebuild \
+        -project DansTVRemote.xcodeproj \
+        -scheme DansTVRemoteiOS \
+        -configuration "$CONFIG" \
+        -destination "$dest" \
+        -derivedDataPath DerivedData \
+        DEVELOPMENT_TEAM="$TEAM_ID" \
+        -allowProvisioningUpdates \
+        -allowProvisioningDeviceRegistration \
+        build
+}
+
+profile_contains_udid() {
+    local app_path="$1"
+    local udid="$2"
+    local prof="$app_path/embedded.mobileprovision"
+    [[ -f "$prof" ]] || return 1
+    security cms -D -i "$prof" 2>/dev/null | grep -q "$udid"
+}
+
 echo ""
 echo "==> Building signed DansTVRemoteiOS ($CONFIG)..."
-xcodebuild \
-    -project DansTVRemote.xcodeproj \
-    -scheme DansTVRemoteiOS \
-    -configuration "$CONFIG" \
-    -destination 'generic/platform=iOS' \
-    -derivedDataPath DerivedData \
-    DEVELOPMENT_TEAM="$TEAM_ID" \
-    -allowProvisioningUpdates \
-    build
+build_for_destination "id=$FIRST_UDID"
 
 APP_PATH="$ROOT_DIR/DerivedData/Build/Products/${CONFIG}-iphoneos/DansTVRemote.app"
 if [[ ! -d "$APP_PATH" ]]; then
     echo "Error: Built iOS app not found at $APP_PATH" >&2
     exit 1
 fi
+
+# Ensure every target device UDID is included in the embedded provisioning profile;
+# if a cached wildcard profile is missing a newer device (e.g. an iPad), ask Xcode
+# to refresh provisioning against that specific device ID before installing.
+while IFS=$'\t' read -r ident udid name model transport; do
+    [[ -z "$udid" ]] && continue
+    if ! profile_contains_udid "$APP_PATH" "$udid"; then
+        echo "==> Refreshing provisioning profile to include $name ($udid)..."
+        build_for_destination "id=$udid"
+    fi
+done <<< "$TARGETS"
 
 DEPLOYED=0
 FAILED=0
