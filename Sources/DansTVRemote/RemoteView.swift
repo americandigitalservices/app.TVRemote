@@ -10,6 +10,115 @@ enum RemoteTab: String, CaseIterable {
     case apps = "Apps"
 }
 
+/// Responsive layout metrics for the main remote panel.
+/// macOS uses fixed compact popover metrics; iOS scales smoothly from compact iPhone SE
+/// up to large Pro Max displays (and adapts cleanly when the keyboard or scrub bar is shown).
+struct RemoteLayoutMetrics {
+    let clickpadDiameter: CGFloat
+    let centerDiameter: CGFloat
+    let clickpadChevronSize: CGFloat
+    let buttonHeight: CGFloat
+    let buttonIconSize: CGFloat
+    let matrixVSpacing: CGFloat
+    let matrixHSpacing: CGFloat
+    let utilityHeight: CGFloat
+    let utilityIconSize: CGFloat
+    let utilityLabelSize: CGFloat
+    let skipPillWidth: CGFloat
+    let skipPillWidthCompact: CGFloat
+    let sectionSpacing: CGFloat
+    let nowPlayingArtSize: CGFloat
+    let nowPlayingTitleSize: CGFloat
+    let nowPlayingSubtitleSize: CGFloat
+    let badgeFontSize: CGFloat
+    let tabFontSize: CGFloat
+    let tabVerticalPadding: CGFloat
+    let headerTitleSize: CGFloat
+    let headerButtonSize: CGFloat
+
+    static let macOS = RemoteLayoutMetrics(
+        clickpadDiameter: 220,
+        centerDiameter: 94,
+        clickpadChevronSize: 15,
+        buttonHeight: 46,
+        buttonIconSize: 16,
+        matrixVSpacing: 10,
+        matrixHSpacing: 12,
+        utilityHeight: 38,
+        utilityIconSize: 13,
+        utilityLabelSize: 12,
+        skipPillWidth: 66,
+        skipPillWidthCompact: 48,
+        sectionSpacing: 10,
+        nowPlayingArtSize: 42,
+        nowPlayingTitleSize: 12,
+        nowPlayingSubtitleSize: 11,
+        badgeFontSize: 10,
+        tabFontSize: 11,
+        tabVerticalPadding: 5,
+        headerTitleSize: 13,
+        headerButtonSize: 28
+    )
+
+    static func forIOS(
+        availableWidth: CGFloat,
+        availableHeight: CGFloat,
+        hasKeyboardBar: Bool = false,
+        hasScrubBar: Bool = false,
+        includesHeaderAndTabs: Bool = true
+    ) -> RemoteLayoutMetrics {
+        let widthFactor = min(1.0, max(0.0, (availableWidth - 330) / 76))
+        let heightFactor = min(1.0, max(0.0, (availableHeight - 600) / 230))
+        let t = min(1.0, max(0.0, (widthFactor * 0.55) + (heightFactor * 0.45)))
+
+        let sectionSpacing = round(10 + t * 2)            // 10 .. 12
+        let buttonHeight = round(52 + t * 10)             // 52 .. 62
+        let matrixVSpacing = round(10 + t * 2)            // 10 .. 12
+        let matrixHSpacing = round(12 + t * 3)            // 12 .. 15
+        let utilityHeight = round(44 + t * 6)             // 44 .. 50
+        let nowPlayingArtSize = round(42 + t * 10)        // 42 .. 52
+        let headerButtonSize = round(34 + t * 4)          // 34 .. 38
+        let tabVerticalPadding = round(6 + t * 2)         // 6 .. 8
+
+        let headerTabsHeight: CGFloat = includesHeaderAndTabs ? (headerButtonSize + (tabVerticalPadding * 2 + 22) + 22) : 0
+        let nowPlayingHeight: CGFloat = nowPlayingArtSize + 22 + (hasScrubBar ? 30 : 0)
+        let matrixHeight: CGFloat = (buttonHeight * 3) + (matrixVSpacing * 2) + 4
+        let keyboardHeight: CGFloat = hasKeyboardBar ? 46 : 0
+        let gapsCount: CGFloat = includesHeaderAndTabs ? 7 : 5
+        let fixedHeight = headerTabsHeight + nowPlayingHeight + matrixHeight + keyboardHeight + utilityHeight + (sectionSpacing * gapsCount) + 12
+
+        let maxClickpadByHeight = max(172, availableHeight - fixedHeight)
+        let maxClickpadByWidth = max(210, availableWidth - 36)
+        let targetClickpad = round(246 + t * 72)          // 246 .. 318
+        let clickpadDiameter = round(min(targetClickpad, min(maxClickpadByWidth, maxClickpadByHeight)))
+        let centerDiameter = round(clickpadDiameter * 0.425)
+
+        return RemoteLayoutMetrics(
+            clickpadDiameter: clickpadDiameter,
+            centerDiameter: centerDiameter,
+            clickpadChevronSize: round(16 + t * 4),       // 16 .. 20
+            buttonHeight: buttonHeight,
+            buttonIconSize: round(17 + t * 4),            // 17 .. 21
+            matrixVSpacing: matrixVSpacing,
+            matrixHSpacing: matrixHSpacing,
+            utilityHeight: utilityHeight,
+            utilityIconSize: round(14 + t * 3),           // 14 .. 17
+            utilityLabelSize: round(12 + t * 2),          // 12 .. 14
+            skipPillWidth: round(66 + t * 14),            // 66 .. 80
+            skipPillWidthCompact: round(50 + t * 10),     // 50 .. 60
+            sectionSpacing: sectionSpacing,
+            nowPlayingArtSize: nowPlayingArtSize,
+            nowPlayingTitleSize: round(13 + t * 2),       // 13 .. 15
+            nowPlayingSubtitleSize: round(11 + t * 2),    // 11 .. 13
+            badgeFontSize: round(10 + t * 2),             // 10 .. 12
+            tabFontSize: round(12 + t * 2),               // 12 .. 14
+            tabVerticalPadding: tabVerticalPadding,
+            headerTitleSize: round(14 + t * 2),           // 14 .. 16
+            headerButtonSize: headerButtonSize
+        )
+    }
+}
+
 #if os(iOS)
 private enum IPadSecondaryPane: String, CaseIterable {
     case tvControls = "TV Controls"
@@ -83,7 +192,7 @@ struct RemoteView: View {
     var body: some View {
         #if os(macOS)
         HStack(alignment: .top, spacing: 0) {
-            mainContent
+            mainContent(metrics: .macOS)
                 .padding(14)
                 .frame(width: 292)
                 .background(
@@ -174,11 +283,25 @@ struct RemoteView: View {
             if horizontalSizeClass == .regular {
                 ipadDashboard
             } else {
-                mainContent
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: 440, maxHeight: .infinity)
+                GeometryReader { geo in
+                    let hPad: CGFloat = geo.size.width >= 410 ? 20 : 18
+                    let contentW = max(280, min(460, geo.size.width) - hPad * 2)
+                    let contentH = max(420, geo.size.height - 20)
+                    let hasScrub = (controller.nowPlaying?.totalTime ?? 0) > 0
+                    let metrics = RemoteLayoutMetrics.forIOS(
+                        availableWidth: contentW,
+                        availableHeight: contentH,
+                        hasKeyboardBar: showKeyboardBar,
+                        hasScrubBar: hasScrub,
+                        includesHeaderAndTabs: true
+                    )
+                    mainContent(metrics: metrics)
+                        .padding(.horizontal, hPad)
+                        .padding(.top, 8)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: 460, maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .foregroundColor(.white)
@@ -243,25 +366,25 @@ struct RemoteView: View {
         #endif
     }
 
-    private var mainContent: some View {
-        VStack(spacing: 10) {
-            headerBar
-            tabPicker
+    private func mainContent(metrics: RemoteLayoutMetrics) -> some View {
+        VStack(spacing: metrics.sectionSpacing) {
+            headerBar(metrics: metrics)
+            tabPicker(metrics: metrics)
 
             if selectedTab == .remote {
-                nowPlayingPanel
+                nowPlayingPanel(metrics: metrics)
                 #if os(iOS)
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                 #endif
-                siriClickpadArea
+                siriClickpadArea(metrics: metrics)
                 #if os(iOS)
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                 #endif
-                siriButtonMatrix
+                siriButtonMatrix(metrics: metrics)
                 if showKeyboardBar {
                     keyboardInputBar
                 }
-                remoteUtilityRow(showExtrasButton: true)
+                remoteUtilityRow(showExtrasButton: true, metrics: metrics)
             } else if selectedTab == .tvControls {
                 #if os(iOS)
                 VStack(spacing: 10) {
@@ -312,26 +435,37 @@ struct RemoteView: View {
         GeometryReader { geo in
             let isLandscape = geo.size.width >= 900
             let showThreeColumns = isLandscape && hasExtendedControls
+            let remoteColWidth = showThreeColumns
+                ? min(380, max(320, geo.size.width * 0.32))
+                : min(400, max(330, geo.size.width * 0.45))
+            let hasScrub = (controller.nowPlaying?.totalTime ?? 0) > 0
+            let remoteMetrics = RemoteLayoutMetrics.forIOS(
+                availableWidth: remoteColWidth - 32,
+                availableHeight: max(520, geo.size.height - 108),
+                hasKeyboardBar: showKeyboardBar,
+                hasScrubBar: hasScrub,
+                includesHeaderAndTabs: false
+            )
 
             VStack(spacing: 14) {
-                headerBar
+                headerBar(metrics: remoteMetrics)
                     .padding(.horizontal, 4)
 
                 HStack(alignment: .top, spacing: 16) {
                     // Column 1: Main Remote (always visible)
-                    VStack(spacing: 12) {
-                        nowPlayingPanel
+                    VStack(spacing: remoteMetrics.sectionSpacing) {
+                        nowPlayingPanel(metrics: remoteMetrics)
                         Spacer(minLength: 4)
-                        siriClickpadArea
+                        siriClickpadArea(metrics: remoteMetrics)
                         Spacer(minLength: 4)
-                        siriButtonMatrix
+                        siriButtonMatrix(metrics: remoteMetrics)
                         if showKeyboardBar {
                             keyboardInputBar
                         }
-                        remoteUtilityRow(showExtrasButton: false)
+                        remoteUtilityRow(showExtrasButton: false, metrics: remoteMetrics)
                     }
                     .padding(16)
-                    .frame(width: showThreeColumns ? min(360, max(310, geo.size.width * 0.31)) : min(380, max(320, geo.size.width * 0.45)))
+                    .frame(width: remoteColWidth)
                     .frame(maxHeight: .infinity)
                     .background(Color.white.opacity(0.035))
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -468,7 +602,7 @@ struct RemoteView: View {
 
     // MARK: - Header
 
-    private var headerBar: some View {
+    private func headerBar(metrics: RemoteLayoutMetrics) -> some View {
         HStack(spacing: 8) {
             Button {
                 showDevicePicker.toggle()
@@ -486,18 +620,18 @@ struct RemoteView: View {
                     }
                     if let dev = controller.connectedDevice {
                         Image(systemName: dev.platform.symbolName)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: max(10, metrics.headerTitleSize - 3), weight: .semibold))
                             .foregroundColor(platformTint(dev.platform))
                     }
                     Text(controller.connectedDevice?.name ?? "Select TV")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: metrics.headerTitleSize, weight: .semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: max(10, metrics.headerTitleSize - 3), weight: .semibold))
                         .foregroundColor(.secondary)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, metrics.headerButtonSize > 30 ? 12 : 10)
+                .padding(.vertical, metrics.headerButtonSize > 30 ? 8 : 6)
                 .background(Color.white.opacity(0.08))
                 .clipShape(Capsule())
                 .contentShape(Capsule())
@@ -511,9 +645,10 @@ struct RemoteView: View {
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 6) {
+            HStack(spacing: metrics.headerButtonSize > 30 ? 8 : 6) {
                 PowerButton(
                     isConnected: controller.connectedDevice != nil,
+                    diameter: metrics.headerButtonSize,
                     onWake: { controller.sendCommand("turn_on") },
                     onSleep: { controller.sendCommand("turn_off") }
                 )
@@ -535,18 +670,12 @@ struct RemoteView: View {
                 }
                 #endif
 
-                settingsMenu
+                settingsMenu(circleSize: metrics.headerButtonSize)
             }
         }
     }
 
-    private var settingsMenu: some View {
-        #if os(macOS)
-        let circleSize: CGFloat = 28
-        #else
-        let circleSize: CGFloat = 34
-        #endif
-
+    private func settingsMenu(circleSize: CGFloat) -> some View {
         return Menu {
             Button("Wake TV") { controller.sendCommand("turn_on") }
             Button("Sleep / Power Off TV") { controller.sendCommand("turn_off") }
@@ -629,7 +758,7 @@ struct RemoteView: View {
 
     // MARK: - Remote / Apps Tab Picker
 
-    private var tabPicker: some View {
+    private func tabPicker(metrics: RemoteLayoutMetrics) -> some View {
         HStack(spacing: 4) {
             ForEach(availableTabs, id: \.self) { tab in
                 let hoverKey = "tab_\(tab.rawValue)"
@@ -644,9 +773,9 @@ struct RemoteView: View {
                     }
                 } label: {
                     Text(tab.rawValue)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: metrics.tabFontSize, weight: .semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, metrics.tabVerticalPadding)
                         .background(
                             isSelected
                                 ? Color.white.opacity(0.16)
@@ -671,7 +800,7 @@ struct RemoteView: View {
 
     // MARK: - Now Playing / Playback Status Panel
 
-    private var nowPlayingPanel: some View {
+    private func nowPlayingPanel(metrics: RemoteLayoutMetrics) -> some View {
         let np = controller.nowPlaying
         let trimmedTitle = np?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = (trimmedTitle?.isEmpty == false) ? trimmedTitle : nil
@@ -681,52 +810,54 @@ struct RemoteView: View {
         let appName = (trimmedApp?.isEmpty == false) ? trimmedApp : nil
         let rawState = np?.deviceState
         let isActivelyPlaying = (rawState == "Playing" || rawState == "Paused" || rawState == "Loading" || rawState == "Seeking")
+        let artSize = metrics.nowPlayingArtSize
+        let artRadius = max(9, round(artSize * 0.21))
 
         return VStack(spacing: 6) {
             if controller.connectedDevice == nil {
                 HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: artRadius, style: .continuous)
                         .fill(Color.white.opacity(0.05))
-                        .frame(width: 42, height: 42)
+                        .frame(width: artSize, height: artSize)
                         .overlay(
                             Image(systemName: "tv.slash")
-                                .font(.system(size: 16))
+                                .font(.system(size: round(artSize * 0.38)))
                                 .foregroundColor(.secondary.opacity(0.75))
                         )
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Not Connected")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: metrics.nowPlayingTitleSize, weight: .semibold))
                             .foregroundColor(.white.opacity(0.7))
                             .lineLimit(1)
                         Text("Select a TV above")
-                            .font(.system(size: 11))
+                            .font(.system(size: metrics.nowPlayingSubtitleSize))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
 
                     Spacer()
 
-                    statusBadge(text: "Offline", dotColor: .orange.opacity(0.85), muted: true)
+                    statusBadge(text: "Offline", dotColor: .orange.opacity(0.85), muted: true, fontSize: metrics.badgeFontSize)
                 }
             } else if let dev = controller.connectedDevice, !dev.capabilities.contains(.nowPlaying) {
                 // Clean TV status card for platforms without local Now Playing telemetry (Samsung Tizen, Fire TV Native)
                 HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: artRadius, style: .continuous)
                         .fill(platformTint(dev.platform).opacity(0.16))
-                        .frame(width: 42, height: 42)
+                        .frame(width: artSize, height: artSize)
                         .overlay(
                             Image(systemName: dev.platform.symbolName)
-                                .font(.system(size: 18))
+                                .font(.system(size: round(artSize * 0.42)))
                                 .foregroundColor(platformTint(dev.platform))
                         )
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(dev.name)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: metrics.nowPlayingTitleSize, weight: .semibold))
                             .lineLimit(1)
                         Text("\(dev.model) • \(dev.os)")
-                            .font(.system(size: 10))
+                            .font(.system(size: max(10, metrics.nowPlayingSubtitleSize - 1)))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
@@ -738,14 +869,14 @@ struct RemoteView: View {
                             Task { await controller.toggleFireTVADBMode(for: dev) }
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 10, weight: .semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
+                        .font(.system(size: metrics.badgeFontSize, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                         .background(Color.orange.opacity(0.22))
                         .clipShape(Capsule())
                         .platformHelp("Switch to ADB mode for Now Playing & full installed app list")
                     } else {
-                        statusBadge(text: dev.platform.shortBadge, dotColor: .green, muted: false)
+                        statusBadge(text: dev.platform.shortBadge, dotColor: .green, muted: false, fontSize: metrics.badgeFontSize)
                     }
                 }
             } else if let np, isActivelyPlaying {
@@ -761,18 +892,18 @@ struct RemoteView: View {
                         controller.sendCommand("play_pause")
                         flashFeedback("playPause")
                     } label: {
-                        NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
+                        NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader, size: artSize)
                     }
                     .buttonStyle(.plain)
                     .platformHelp("Click to Play/Pause")
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayTitle)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: metrics.nowPlayingTitleSize, weight: .semibold))
                             .lineLimit(1)
                         if let displaySubtitle {
                             Text(displaySubtitle)
-                                .font(.system(size: 11))
+                                .font(.system(size: metrics.nowPlayingSubtitleSize))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                         }
@@ -784,7 +915,8 @@ struct RemoteView: View {
                         statusBadge(
                             text: state,
                             dotColor: state == "Playing" ? .green : (state == "Paused" ? .orange.opacity(0.85) : .white.opacity(0.6)),
-                            muted: false
+                            muted: false,
+                            fontSize: metrics.badgeFontSize
                         )
                     }
                 }
@@ -819,7 +951,7 @@ struct RemoteView: View {
                             Spacer()
                             Text(formatTime(total))
                         }
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(.system(size: max(9, metrics.badgeFontSize - 1), design: .monospaced))
                         .foregroundColor(.secondary)
                     }
                 }
@@ -827,60 +959,60 @@ struct RemoteView: View {
                 // Connected, nothing actively playing (either idle on Home or idle inside an app)
                 HStack(spacing: 10) {
                     if let np, np.appId != nil {
-                        NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader)
+                        NowPlayingArtworkView(np: np, iconLoader: controller.iconLoader, size: artSize)
                             .opacity(0.8)
                     } else {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        RoundedRectangle(cornerRadius: artRadius, style: .continuous)
                             .fill(Color.white.opacity(0.06))
-                            .frame(width: 42, height: 42)
+                            .frame(width: artSize, height: artSize)
                             .overlay(
                                 Image(systemName: "appletv.fill")
-                                    .font(.system(size: 17))
+                                    .font(.system(size: round(artSize * 0.40)))
                                     .foregroundColor(.white.opacity(0.35))
                             )
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Nothing Playing")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: metrics.nowPlayingTitleSize, weight: .semibold))
                             .foregroundColor(.white.opacity(0.7))
                             .lineLimit(1)
                         Text(appName ?? (controller.connectedDevice?.platform == .appleTV
                             ? (controller.isAirPlayConnected ? "Apple TV is idle" : "Remote ready")
                             : "\(controller.connectedDevice?.platform.displayName ?? "TV") is idle"))
-                            .font(.system(size: 11))
+                            .font(.system(size: metrics.nowPlayingSubtitleSize))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
 
                     Spacer()
 
-                    statusBadge(text: "Idle", dotColor: nil, muted: true)
+                    statusBadge(text: "Idle", dotColor: nil, muted: true, fontSize: metrics.badgeFontSize)
                 }
             }
         }
-        .padding(10)
+        .padding(artSize >= 48 ? 12 : 10)
         .background(Color.white.opacity(isActivelyPlaying ? 0.07 : 0.045))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: artSize >= 48 ? 14 : 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: artSize >= 48 ? 14 : 12, style: .continuous)
                 .stroke(Color.white.opacity(isActivelyPlaying ? 0.10 : 0.06), lineWidth: 0.75)
         )
     }
 
-    private func statusBadge(text: String, dotColor: Color?, muted: Bool) -> some View {
+    private func statusBadge(text: String, dotColor: Color?, muted: Bool, fontSize: CGFloat = 10) -> some View {
         HStack(spacing: 4) {
             if let dotColor {
                 Circle()
                     .fill(dotColor)
-                    .frame(width: 5, height: 5)
+                    .frame(width: fontSize >= 12 ? 6 : 5, height: fontSize >= 12 ? 6 : 5)
             }
             Text(text)
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: fontSize, weight: .medium))
                 .foregroundColor(muted ? .secondary : .white.opacity(0.9))
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
+        .padding(.horizontal, fontSize >= 12 ? 9 : 7)
+        .padding(.vertical, fontSize >= 12 ? 4 : 3)
         .background(Color.white.opacity(muted ? 0.06 : 0.11))
         .clipShape(Capsule())
     }
@@ -893,15 +1025,11 @@ struct RemoteView: View {
 
     // MARK: - Siri Remote Circular Clickpad (60Hz Touchpad + D-Pad Ring)
 
-    private var siriClickpadArea: some View {
-        #if os(macOS)
-        let diameter: CGFloat = 220
-        let centerDiameter: CGFloat = 94
-        #else
-        let diameter: CGFloat = 246
-        let centerDiameter: CGFloat = 104
-        #endif
+    private func siriClickpadArea(metrics: RemoteLayoutMetrics) -> some View {
+        let diameter: CGFloat = metrics.clickpadDiameter
+        let centerDiameter: CGFloat = metrics.centerDiameter
         let armDepth: CGFloat = (diameter - centerDiameter) / 2
+        let armSpan: CGFloat = round(centerDiameter * 0.92)
         let isTouchActive = isDraggingTouchpad || isScrollingTouchpad
 
         return ZStack {
@@ -986,9 +1114,9 @@ struct RemoteView: View {
             }
             #else
             VStack(spacing: 0) {
-                ringDirectionIndicator(symbol: "chevron.up", action: "up", width: 88, height: armDepth)
+                ringDirectionIndicator(symbol: "chevron.up", action: "up", width: armSpan, height: armDepth, fontSize: metrics.clickpadChevronSize)
                 HStack(spacing: 0) {
-                    ringDirectionIndicator(symbol: "chevron.left", action: "left", width: armDepth, height: 88)
+                    ringDirectionIndicator(symbol: "chevron.left", action: "left", width: armDepth, height: armSpan, fontSize: metrics.clickpadChevronSize)
                     Circle()
                         .fill(
                             (lastFeedback == "select" || clickpadPressZone == "select")
@@ -1007,9 +1135,9 @@ struct RemoteView: View {
                                     lineWidth: 1
                                 )
                         )
-                    ringDirectionIndicator(symbol: "chevron.right", action: "right", width: armDepth, height: 88)
+                    ringDirectionIndicator(symbol: "chevron.right", action: "right", width: armDepth, height: armSpan, fontSize: metrics.clickpadChevronSize)
                 }
-                ringDirectionIndicator(symbol: "chevron.down", action: "down", width: 88, height: armDepth)
+                ringDirectionIndicator(symbol: "chevron.down", action: "down", width: armSpan, height: armDepth, fontSize: metrics.clickpadChevronSize)
             }
             .allowsHitTesting(false)
             #endif
@@ -1123,10 +1251,10 @@ struct RemoteView: View {
         }
     }
 
-    private func ringDirectionIndicator(symbol: String, action: String, width: CGFloat, height: CGFloat) -> some View {
+    private func ringDirectionIndicator(symbol: String, action: String, width: CGFloat, height: CGFloat, fontSize: CGFloat = 16) -> some View {
         let isActive = lastFeedback == action || controller.activeScrollDirection == action || clickpadPressZone == action
         return Image(systemName: symbol)
-            .font(.system(size: 16, weight: .bold))
+            .font(.system(size: fontSize, weight: .bold))
             .foregroundColor(isActive ? .white : .white.opacity(0.48))
             .frame(width: width, height: height)
     }
@@ -1169,14 +1297,11 @@ struct RemoteView: View {
 
     // MARK: - Siri Remote 2-Column Button Matrix (Full Width)
 
-    private var siriButtonMatrix: some View {
-        #if os(macOS)
-        let buttonHeight: CGFloat = 46
-        #else
-        let buttonHeight: CGFloat = 52
-        #endif
-        let vSpacing: CGFloat = 10
-        let hSpacing: CGFloat = 12
+    private func siriButtonMatrix(metrics: RemoteLayoutMetrics) -> some View {
+        let buttonHeight: CGFloat = metrics.buttonHeight
+        let iconSize: CGFloat = metrics.buttonIconSize
+        let vSpacing: CGFloat = metrics.matrixVSpacing
+        let hSpacing: CGFloat = metrics.matrixHSpacing
         let rockerHeight: CGFloat = buttonHeight * 2 + vSpacing
         let cornerRadius: CGFloat = buttonHeight / 2
 
@@ -1187,6 +1312,7 @@ struct RemoteView: View {
                     symbol: "chevron.backward",
                     label: "Back (Esc / ⌫)",
                     height: buttonHeight,
+                    iconSize: iconSize,
                     highlighted: lastFeedback == "menu"
                 ) {
                     controller.sendCommand("menu")
@@ -1196,6 +1322,7 @@ struct RemoteView: View {
                 HoldActionPillButton(
                     symbol: "tv",
                     height: buttonHeight,
+                    iconSize: iconSize,
                     highlighted: lastFeedback == "home",
                     help: "Home (Hold = Control Center)",
                     onTap: {
@@ -1216,6 +1343,7 @@ struct RemoteView: View {
                         symbol: "playpause.fill",
                         label: "Play/Pause (Space)",
                         height: buttonHeight,
+                        iconSize: iconSize,
                         highlighted: lastFeedback == "playPause"
                     ) {
                         controller.sendCommand("play_pause")
@@ -1226,6 +1354,7 @@ struct RemoteView: View {
                         symbol: "speaker.slash.fill",
                         label: "Mute (M)",
                         height: buttonHeight,
+                        iconSize: iconSize,
                         highlighted: lastFeedback == "mute"
                     ) {
                         controller.toggleMute()
@@ -1241,7 +1370,7 @@ struct RemoteView: View {
                         flashFeedback("volume_up")
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: iconSize, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: (rockerHeight - 1) / 2)
                             .background(
@@ -1266,7 +1395,7 @@ struct RemoteView: View {
                         flashFeedback("volume_down")
                     } label: {
                         Image(systemName: "minus")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: iconSize, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: (rockerHeight - 1) / 2)
                             .background(
@@ -1299,6 +1428,7 @@ struct RemoteView: View {
         symbol: String,
         label: String,
         height: CGFloat,
+        iconSize: CGFloat = 16,
         highlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
@@ -1306,7 +1436,7 @@ struct RemoteView: View {
         let isHovered = hoveredControl == hoverKey
         return Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: iconSize, weight: .medium))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
                 .background(
@@ -1329,19 +1459,17 @@ struct RemoteView: View {
 
     // MARK: - Skip 10s + Live Keyboard Utility Row
 
-    private func remoteUtilityRow(showExtrasButton: Bool) -> some View {
+    private func remoteUtilityRow(showExtrasButton: Bool, metrics: RemoteLayoutMetrics) -> some View {
         let hasExtras = showExtrasButton && hasExtendedControls
-        #if os(macOS)
-        let utilityHeight: CGFloat = 38
-        #else
-        let utilityHeight: CGFloat = 44
-        #endif
+        let utilityHeight: CGFloat = metrics.utilityHeight
+        let skipWidth: CGFloat = hasExtras ? metrics.skipPillWidthCompact : metrics.skipPillWidth
         return HStack(spacing: hasExtras ? 7 : 10) {
             smallPillButton(
                 symbol: "gobackward.10",
                 help: "Skip Back / Rewind",
-                width: hasExtras ? 48 : 66,
+                width: skipWidth,
                 height: utilityHeight,
+                iconSize: metrics.utilityIconSize + 2,
                 highlighted: lastFeedback == "skip_backward"
             ) {
                 controller.sendCommand("skip_backward")
@@ -1361,9 +1489,9 @@ struct RemoteView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "keyboard")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: metrics.utilityIconSize, weight: .medium))
                     Text(hasExtras ? "Type" : "Keyboard")
-                        .font(.system(size: hasExtras ? 11 : 12, weight: .medium))
+                        .font(.system(size: hasExtras ? max(11, metrics.utilityLabelSize - 1) : metrics.utilityLabelSize, weight: .medium))
                     if controller.isKeyboardFocusedOnTV {
                         Circle().fill(Color.green).frame(width: 6, height: 6)
                     }
@@ -1400,9 +1528,9 @@ struct RemoteView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "square.grid.3x3")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: max(12, metrics.utilityIconSize - 1), weight: .medium))
                         Text("TV")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: max(11, metrics.utilityLabelSize - 1), weight: .semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: utilityHeight)
@@ -1420,8 +1548,9 @@ struct RemoteView: View {
             smallPillButton(
                 symbol: "goforward.10",
                 help: "Skip Forward / Fast Forward",
-                width: hasExtras ? 48 : 66,
+                width: skipWidth,
                 height: utilityHeight,
+                iconSize: metrics.utilityIconSize + 2,
                 highlighted: lastFeedback == "skip_forward"
             ) {
                 controller.sendCommand("skip_forward")
@@ -1435,6 +1564,7 @@ struct RemoteView: View {
         help: String,
         width: CGFloat = 66,
         height: CGFloat = 38,
+        iconSize: CGFloat = 15,
         highlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
@@ -1442,7 +1572,7 @@ struct RemoteView: View {
         let isHovered = hoveredControl == hoverKey
         return Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: iconSize, weight: .medium))
                 .frame(width: width, height: height)
                 .background(
                     highlighted

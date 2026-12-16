@@ -5,8 +5,11 @@ import SwiftUI
 struct NowPlayingArtworkView: View {
     let np: NowPlayingInfo
     @ObservedObject var iconLoader: AppIconLoader
+    var size: CGFloat = 42
 
     var body: some View {
+        let cornerRadius = max(8, round(size * 0.21))
+        let badgeSize = max(16, round(size * 0.38))
         let mediaArtwork: PlatformImage? = {
             guard let b64 = np.artworkBase64,
                   let data = Data(base64Encoded: b64) else { return nil }
@@ -19,17 +22,17 @@ struct NowPlayingArtworkView: View {
                 Image(platformImage: mediaArtwork)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: 42, height: 42)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
 
                 if let appIcon {
                     Image(platformImage: appIcon)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 16, height: 16)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .frame(width: badgeSize, height: badgeSize)
+                        .clipShape(RoundedRectangle(cornerRadius: max(4, round(badgeSize * 0.25)), style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            RoundedRectangle(cornerRadius: max(4, round(badgeSize * 0.25)), style: .continuous)
                                 .stroke(Color(red: 0.09, green: 0.09, blue: 0.11), lineWidth: 1.5)
                         )
                         .offset(x: 3, y: 3)
@@ -37,35 +40,36 @@ struct NowPlayingArtworkView: View {
             } else if let appIcon {
                 let isWide = appIcon.size.width > appIcon.size.height * 1.15
                 if isWide {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(Color.white.opacity(0.08))
-                        .frame(width: 42, height: 42)
+                        .frame(width: size, height: size)
                         .overlay(
                             Image(platformImage: appIcon)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .padding(3)
                         )
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 } else {
                     Image(platformImage: appIcon)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 42, height: 42)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(width: size, height: size)
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 }
             } else {
                 let symbol = np.appId.flatMap { AppIconLoader.builtInSymbols[$0] } ?? "tv"
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(Color.white.opacity(0.08))
-                    .frame(width: 42, height: 42)
+                    .frame(width: size, height: size)
                     .overlay(
                         Image(systemName: symbol)
+                            .font(.system(size: round(size * 0.42)))
                             .foregroundColor(.secondary)
                     )
             }
         }
-        .frame(width: 42, height: 42)
+        .frame(width: size, height: size)
         .task(id: np.appId) {
             if let appId = np.appId, !appId.isEmpty {
                 iconLoader.loadIcons(for: [TVApp(id: appId, name: np.appName ?? appId)])

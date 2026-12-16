@@ -523,4 +523,41 @@ final class ProtocolAndStateTests: XCTestCase {
         XCTAssertEqual(snap.deviceState, "Idle")
         XCTAssertNil(snap.appId)
     }
+
+    // MARK: - Built-In tvOS Icon Renderer & iOS Responsive Metrics
+
+    func testBuiltInAppleTVIconRendererProducesValidPNGs() {
+        let bundles = [
+            "com.apple.TVHomeSharing",
+            "com.apple.TVSearch",
+            "com.apple.TVAppStore",
+            "com.apple.TVSettings",
+            "com.apple.Sing",
+        ]
+        for bundleId in bundles {
+            let png = AppIconLoader.renderBuiltInIconPNG(for: bundleId)
+            XCTAssertNotNil(png, "Expected rendered PNG for \(bundleId)")
+            if let png {
+                // PNG magic header: 89 50 4E 47
+                XCTAssertEqual(Array(png.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
+                XCTAssertGreaterThan(png.count, 1000)
+            }
+        }
+        XCTAssertNil(AppIconLoader.renderBuiltInIconPNG(for: "com.netflix.Netflix"))
+    }
+
+    func testIOSRemoteLayoutMetricsScaleUpForLargerPhonesAndFitKeyboard() {
+        let se = RemoteLayoutMetrics.forIOS(availableWidth: 339, availableHeight: 627)
+        let standard = RemoteLayoutMetrics.forIOS(availableWidth: 357, availableHeight: 739)
+        let proMax = RemoteLayoutMetrics.forIOS(availableWidth: 404, availableHeight: 836)
+        let proMaxKeyboard = RemoteLayoutMetrics.forIOS(availableWidth: 404, availableHeight: 480, hasKeyboardBar: true)
+
+        XCTAssertGreaterThan(standard.clickpadDiameter, se.clickpadDiameter)
+        XCTAssertGreaterThan(proMax.clickpadDiameter, standard.clickpadDiameter)
+        XCTAssertGreaterThanOrEqual(proMax.clickpadDiameter, 290)
+        XCTAssertGreaterThan(proMax.buttonHeight, se.buttonHeight)
+        XCTAssertGreaterThan(proMax.nowPlayingArtSize, se.nowPlayingArtSize)
+        XCTAssertLessThan(proMaxKeyboard.clickpadDiameter, proMax.clickpadDiameter)
+        XCTAssertGreaterThanOrEqual(proMaxKeyboard.clickpadDiameter, 172)
+    }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 struct HoldActionPillButton: View {
     let symbol: String
     let height: CGFloat
+    var iconSize: CGFloat = 16
     let highlighted: Bool
     let help: String
     let onTap: () -> Void
@@ -21,7 +22,7 @@ struct HoldActionPillButton: View {
     var body: some View {
         GeometryReader { geo in
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: iconSize, weight: .medium))
                 .frame(width: geo.size.width, height: geo.size.height)
                 .background(
                     (highlighted || isPressing)
@@ -90,15 +91,15 @@ struct HoldActionPillButton: View {
 
 struct PowerButton: View {
     let isConnected: Bool
+    #if os(macOS)
+    var diameter: CGFloat = 28
+    #else
+    var diameter: CGFloat = 34
+    #endif
     let onWake: () -> Void
     let onSleep: () -> Void
 
     private let holdDuration: TimeInterval = 0.65
-    #if os(macOS)
-    private let diameter: CGFloat = 28
-    #else
-    private let diameter: CGFloat = 34
-    #endif
 
     @State private var isPressing = false
     @State private var isHovered = false
@@ -122,7 +123,7 @@ struct PowerButton: View {
                 .frame(width: diameter - 2, height: diameter - 2)
 
             Image(systemName: "power")
-                .font(.system(size: diameter > 30 ? 14 : 12, weight: .semibold))
+                .font(.system(size: diameter >= 36 ? 15 : (diameter > 30 ? 14 : 12), weight: .semibold))
                 .foregroundColor(iconColor)
         }
         .frame(width: diameter, height: diameter)
