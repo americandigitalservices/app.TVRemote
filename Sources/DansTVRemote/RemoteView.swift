@@ -6,8 +6,26 @@ import UniformTypeIdentifiers
 
 enum RemoteTab: String, CaseIterable {
     case remote = "Remote"
+    case tvControls = "TV"
     case apps = "Apps"
 }
+
+#if os(iOS)
+private enum IPadSecondaryPane: String, CaseIterable {
+    case tvControls = "TV Controls"
+    case apps = "Apps"
+}
+#endif
+
+#if os(macOS)
+private struct MainColumnHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 580
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+#endif
 
 struct RemoteView: View {
     @ObservedObject var controller: RemoteController
@@ -18,7 +36,7 @@ struct RemoteView: View {
     @State private var showDevicePicker = false
     @State private var showKeyboardBar = false
     @State private var showShortcutsSheet = false
-    @State private var showTVExtrasSheet = false
+    @State private var showTVExtrasPanel = false
     @State private var textInput = ""
     @State private var manualIP = ""
     @State private var pinInput = ""
@@ -32,77 +50,136 @@ struct RemoteView: View {
     @State private var isScrollingTouchpad = false
     @State private var isHoveringClickpad = false
     #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var ipadSecondaryPane: IPadSecondaryPane = .tvControls
     @State private var clickpadPressZone: String? = nil
     @State private var clickpadDidRepeat = false
     @State private var clickpadHoldTask: Task<Void, Never>? = nil
     #endif
     #if os(macOS)
     @State private var hostScreenHeight: CGFloat = NSScreen.main?.frame.height ?? 900
+    @State private var mainColumnHeight: CGFloat = 580
     #endif
     @FocusState private var isTextFieldFocused: Bool
 
+    private var hasExtendedControls: Bool {
+        controller.currentCapabilities.contains(.extendedControls)
+    }
+
+    private var availableTabs: [RemoteTab] {
+        #if os(macOS)
+        return [.remote, .apps]
+        #else
+        return hasExtendedControls ? [.remote, .tvControls, .apps] : [.remote, .apps]
+        #endif
+    }
+
+    #if os(macOS)
+    private var isMacExtrasOpen: Bool {
+        selectedTab == .remote && showTVExtrasPanel && hasExtendedControls
+    }
+    #endif
+
     var body: some View {
         #if os(macOS)
-        mainContent
-            .padding(14)
-            .frame(width: 292)
-            .background(Color(red: 0.09, green: 0.09, blue: 0.11))
-            .background(
-                RemoteWindowAnchor(
+        HStack(alignment: .top, spacing: 0) {
+            mainContent
+                .padding(14)
+                .frame(width: 292)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: MainColumnHeightKey.self, value: geo.size.height)
+                    }
+                )
+
+            if isMacExtrasOpen {
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: 1)
+
+                TVExtrasControlsView(
                     controller: controller,
-                    isRemoteTab: selectedTab == .remote,
-                    isTextFieldFocused: isTextFieldFocused,
-                    isDevicePickerOpen: showDevicePicker,
-                    onFeedback: { action in
-                        flashFeedback(action)
-                    },
-                    onToggleKeyboardBar: {
-                        showKeyboardBar.toggle()
-                        if showKeyboardBar {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                isTextFieldFocused = true
-                            }
-                        } else {
-                            textInput = ""
-                            controller.resetLiveText()
-                        }
-                    },
-                    onUnfocusTextField: {
-                        isTextFieldFocused = false
-                    },
-                    onScreenHeightChange: { height in
-                        if abs(hostScreenHeight - height) > 1 {
-                            hostScreenHeight = height
+                    compact: true,
+                    showHeader: true,
+                    onClose: {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            showTVExtrasPanel = false
                         }
                     }
                 )
-            )
-            .foregroundColor(.white)
-            .environment(\.colorScheme, .dark)
-            .onChange(of: controller.isKeyboardFocusedOnTV) { _, focused in
-                if focused && !showKeyboardBar {
-                    showKeyboardBar = true
+                .frame(width: 286, height: max(460, mainColumnHeight))
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .onPreferenceChange(MainColumnHeightKey.self) { height in
+            if abs(mainColumnHeight - height) > 1 {
+                mainColumnHeight = height
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: isMacExtrasOpen)
+        .background(Color(red: 0.09, green: 0.09, blue: 0.11))
+        .background(
+            RemoteWindowAnchor(
+                controller: controller,
+                isRemoteTab: selectedTab == .remote,
+                isTextFieldFocused: isTextFieldFocused,
+                isDevicePickerOpen: showDevicePicker,
+                onFeedback: { action in
+                    flashFeedback(action)
+                },
+                onToggleKeyboardBar: {
+                    showKeyboardBar.toggle()
+                    if showKeyboardBar {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            isTextFieldFocused = true
+                        }
+                    } else {
+                        textInput = ""
+                        controller.resetLiveText()
+                    }
+                },
+                onUnfocusTextField: {
+                    isTextFieldFocused = false
+                },
+                onScreenHeightChange: { height in
+                    if abs(hostScreenHeight - height) > 1 {
+                        hostScreenHeight = height
+                    }
                 }
+            )
+        )
+        .foregroundColor(.white)
+        .environment(\.colorScheme, .dark)
+        .onChange(of: controller.isKeyboardFocusedOnTV) { _, focused in
+            if focused && !showKeyboardBar {
+                showKeyboardBar = true
             }
-            .sheet(isPresented: $controller.isPairingInProgress) {
-                pairingSheet
+        }
+        .onChange(of: controller.connectedDevice?.id) { _, _ in
+            if !hasExtendedControls {
+                showTVExtrasPanel = false
             }
-            .sheet(isPresented: $showShortcutsSheet) {
-                KeyboardShortcutsSheet()
-            }
-            .sheet(isPresented: $showTVExtrasSheet) {
-                TVExtrasSheet(controller: controller)
-            }
+        }
+        .sheet(isPresented: $controller.isPairingInProgress) {
+            pairingSheet
+        }
+        .sheet(isPresented: $showShortcutsSheet) {
+            KeyboardShortcutsSheet()
+        }
         #else
         ZStack {
             Color(red: 0.09, green: 0.09, blue: 0.11)
                 .ignoresSafeArea()
 
-            mainContent
-                .padding(.horizontal, 18)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-                .frame(maxWidth: 440, maxHeight: .infinity)
+            if horizontalSizeClass == .regular {
+                ipadDashboard
+            } else {
+                mainContent
+                    .padding(.horizontal, 18)
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: 440, maxHeight: .infinity)
+            }
         }
         .foregroundColor(.white)
         .environment(\.colorScheme, .dark)
@@ -110,6 +187,17 @@ struct RemoteView: View {
         .onChange(of: controller.isKeyboardFocusedOnTV) { _, focused in
             if focused && !showKeyboardBar {
                 showKeyboardBar = true
+            }
+        }
+        .onChange(of: controller.connectedDevice?.id) { _, _ in
+            if !hasExtendedControls && selectedTab == .tvControls {
+                selectedTab = .remote
+            }
+            if !hasExtendedControls && ipadSecondaryPane == .tvControls {
+                ipadSecondaryPane = .apps
+            }
+            if horizontalSizeClass == .regular && controller.connectedDevice != nil && controller.apps.isEmpty {
+                Task { await controller.fetchApps() }
             }
         }
         .sheet(isPresented: $showDevicePicker) {
@@ -152,12 +240,6 @@ struct RemoteView: View {
                 .presentationDetents([.medium])
                 .preferredColorScheme(.dark)
         }
-        .sheet(isPresented: $showTVExtrasSheet) {
-            TVExtrasSheet(controller: controller)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .preferredColorScheme(.dark)
-        }
         #endif
     }
 
@@ -179,14 +261,210 @@ struct RemoteView: View {
                 if showKeyboardBar {
                     keyboardInputBar
                 }
-                remoteUtilityRow
+                remoteUtilityRow(showExtrasButton: true)
+            } else if selectedTab == .tvControls {
+                #if os(iOS)
+                VStack(spacing: 10) {
+                    CompactNavVolumeStrip(controller: controller)
+                    TVExtrasControlsView(controller: controller, compact: false, showHeader: false)
+                        .frame(maxHeight: .infinity)
+                }
+                .contentShape(Rectangle())
+                .simultaneousGesture(tabSwipeGesture)
+                #endif
             } else {
-                appGridSection
+                appGridSection(columnsCount: 4, switchToRemoteOnLaunch: true)
+                    #if os(iOS)
+                    .simultaneousGesture(tabSwipeGesture)
+                    #endif
             }
 
             footerBar
         }
     }
+
+    #if os(iOS)
+    /// Horizontal swipe between Remote / TV / Apps tabs (attached to tab bar, TV tab, and Apps tab so clickpad swipes stay conflict-free).
+    private var tabSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 28, coordinateSpace: .local)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > 48, abs(dx) > abs(dy) * 1.6 else { return }
+                let tabs = availableTabs
+                guard let currentIdx = tabs.firstIndex(of: selectedTab) else { return }
+                let targetIdx = dx < 0 ? currentIdx + 1 : currentIdx - 1
+                guard tabs.indices.contains(targetIdx) else { return }
+                let nextTab = tabs[targetIdx]
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    selectedTab = nextTab
+                }
+                PlatformHaptics.selection()
+                if nextTab == .apps && controller.apps.isEmpty {
+                    Task { await controller.fetchApps() }
+                }
+            }
+    }
+
+    // MARK: - iPad Adaptive 3-Column Landscape / 2-Column Portrait Dashboard
+
+    private var ipadDashboard: some View {
+        GeometryReader { geo in
+            let isLandscape = geo.size.width >= 900
+            let showThreeColumns = isLandscape && hasExtendedControls
+
+            VStack(spacing: 14) {
+                headerBar
+                    .padding(.horizontal, 4)
+
+                HStack(alignment: .top, spacing: 16) {
+                    // Column 1: Main Remote (always visible)
+                    VStack(spacing: 12) {
+                        nowPlayingPanel
+                        Spacer(minLength: 4)
+                        siriClickpadArea
+                        Spacer(minLength: 4)
+                        siriButtonMatrix
+                        if showKeyboardBar {
+                            keyboardInputBar
+                        }
+                        remoteUtilityRow(showExtrasButton: false)
+                    }
+                    .padding(16)
+                    .frame(width: showThreeColumns ? min(360, max(310, geo.size.width * 0.31)) : min(380, max(320, geo.size.width * 0.45)))
+                    .frame(maxHeight: .infinity)
+                    .background(Color.white.opacity(0.035))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
+                    )
+
+                    if showThreeColumns {
+                        // Column 2 (Landscape): Extended TV Controls
+                        TVExtrasControlsView(controller: controller, compact: false, showHeader: true)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 10)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.white.opacity(0.035))
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
+                            )
+
+                        // Column 3 (Landscape): Apps Grid
+                        ipadAppsColumn
+                    } else {
+                        // Portrait (2 columns) OR Apple TV Landscape (2 columns)
+                        VStack(spacing: 10) {
+                            if hasExtendedControls {
+                                HStack(spacing: 4) {
+                                    ForEach(IPadSecondaryPane.allCases, id: \.self) { pane in
+                                        let isSelected = ipadSecondaryPane == pane
+                                        Button {
+                                            withAnimation(.easeInOut(duration: 0.16)) {
+                                                ipadSecondaryPane = pane
+                                            }
+                                            if pane == .apps && controller.apps.isEmpty {
+                                                Task { await controller.fetchApps() }
+                                            }
+                                        } label: {
+                                            Text(pane.rawValue)
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 6)
+                                                .background(isSelected ? Color.white.opacity(0.16) : Color.clear)
+                                                .clipShape(Capsule())
+                                                .contentShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(3)
+                                .background(Color.white.opacity(0.06))
+                                .clipShape(Capsule())
+                                .padding(.horizontal, 14)
+                                .padding(.top, 14)
+
+                                if ipadSecondaryPane == .tvControls {
+                                    TVExtrasControlsView(controller: controller, compact: false, showHeader: false)
+                                        .padding(.horizontal, 12)
+                                        .padding(.bottom, 10)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                } else {
+                                    appGridSection(columnsCount: 4, switchToRemoteOnLaunch: false)
+                                        .padding(.horizontal, 14)
+                                        .padding(.bottom, 14)
+                                }
+                            } else {
+                                ipadAppsHeader
+                                appGridSection(columnsCount: isLandscape ? 5 : 4, switchToRemoteOnLaunch: false)
+                                    .padding(.horizontal, 14)
+                                    .padding(.bottom, 14)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.white.opacity(0.035))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
+                        )
+                    }
+                }
+                .frame(maxHeight: .infinity)
+
+                footerBar
+                    .padding(.horizontal, 4)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+        }
+        .task {
+            if controller.connectedDevice != nil && controller.apps.isEmpty {
+                await controller.fetchApps()
+            }
+        }
+    }
+
+    private var ipadAppsHeader: some View {
+        HStack {
+            Label("Apps", systemImage: "square.grid.2x2")
+                .font(.system(size: 13, weight: .semibold))
+            Spacer()
+            if controller.connectedDevice != nil {
+                Button {
+                    Task { await controller.fetchApps() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+    }
+
+    private var ipadAppsColumn: some View {
+        VStack(spacing: 10) {
+            ipadAppsHeader
+            Divider().background(Color.white.opacity(0.08))
+            appGridSection(columnsCount: 4, switchToRemoteOnLaunch: false)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white.opacity(0.035))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
+        )
+    }
+    #endif
 
     // MARK: - Header
 
@@ -353,12 +631,14 @@ struct RemoteView: View {
 
     private var tabPicker: some View {
         HStack(spacing: 4) {
-            ForEach(RemoteTab.allCases, id: \.self) { tab in
+            ForEach(availableTabs, id: \.self) { tab in
                 let hoverKey = "tab_\(tab.rawValue)"
                 let isSelected = selectedTab == tab
                 let isHovered = hoveredControl == hoverKey
                 Button {
-                    selectedTab = tab
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        selectedTab = tab
+                    }
                     if tab == .apps && controller.apps.isEmpty {
                         Task { await controller.fetchApps() }
                     }
@@ -384,6 +664,9 @@ struct RemoteView: View {
         .padding(3)
         .background(Color.white.opacity(0.06))
         .clipShape(Capsule())
+        #if os(iOS)
+        .simultaneousGesture(tabSwipeGesture)
+        #endif
     }
 
     // MARK: - Now Playing / Playback Status Panel
@@ -1046,8 +1329,8 @@ struct RemoteView: View {
 
     // MARK: - Skip 10s + Live Keyboard Utility Row
 
-    private var remoteUtilityRow: some View {
-        let hasExtras = controller.currentCapabilities.contains(.extendedControls)
+    private func remoteUtilityRow(showExtrasButton: Bool) -> some View {
+        let hasExtras = showExtrasButton && hasExtendedControls
         #if os(macOS)
         let utilityHeight: CGFloat = 38
         #else
@@ -1098,8 +1381,22 @@ struct RemoteView: View {
             .platformHelp("Live Keyboard (K)")
 
             if hasExtras {
+                #if os(macOS)
+                let isExtrasActive = isMacExtrasOpen
+                #else
+                let isExtrasActive = selectedTab == .tvControls
+                #endif
                 Button {
-                    showTVExtrasSheet = true
+                    #if os(macOS)
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showTVExtrasPanel.toggle()
+                    }
+                    #else
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        selectedTab = .tvControls
+                    }
+                    PlatformHaptics.selection()
+                    #endif
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "square.grid.3x3")
@@ -1109,15 +1406,15 @@ struct RemoteView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: utilityHeight)
-                    .background(showTVExtrasSheet ? Color.white.opacity(0.24) : Color.white.opacity(0.09))
+                    .background(isExtrasActive ? Color.blue.opacity(0.45) : Color.white.opacity(0.09))
                     .clipShape(Capsule())
                     .overlay(
                         Capsule()
-                            .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                            .stroke(Color.white.opacity(isExtrasActive ? 0.30 : 0.14), lineWidth: 0.75)
                     )
                 }
                 .buttonStyle(.plain)
-                .platformHelp("Extended TV Controls (Inputs, Channels, Keypad)")
+                .platformHelp("Toggle Extended TV Controls Side Panel")
             }
 
             smallPillButton(
@@ -1204,7 +1501,7 @@ struct RemoteView: View {
 
     // MARK: - Visual App Icon Grid (with Drag-to-Reorder)
 
-    private var appGridSection: some View {
+    private func appGridSection(columnsCount: Int = 4, switchToRemoteOnLaunch: Bool = true) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -1254,14 +1551,16 @@ struct RemoteView: View {
                 #endif
             } else {
                 ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columnsCount), spacing: 12) {
                         ForEach(filtered) { app in
                             AppTileView(
                                 app: app,
                                 iconLoader: controller.iconLoader,
                                 onTap: {
                                     controller.launchApp(app)
-                                    selectedTab = .remote
+                                    if switchToRemoteOnLaunch {
+                                        selectedTab = .remote
+                                    }
                                 },
                                 onPinToTop: {
                                     withAnimation(.easeInOut(duration: 0.15)) {
