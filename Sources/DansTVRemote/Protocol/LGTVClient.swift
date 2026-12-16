@@ -80,11 +80,9 @@ actor LGTVClient {
     }
 
     static func probePorts(host: String, timeoutSeconds: TimeInterval = 0.9) async -> LGDeviceInfo? {
-        // LG webOS listens on WSS :3001 (webOS 5+) and/or WS :3000
+        // LG webOS listens on WSS :3001 (webOS 5+) and/or WS :3000 and upgrades to WebSocket
         for candidatePort: UInt16 in [3001, 3000] {
-            let check = TCPConnection(host: host, port: candidatePort, label: "lg-probe")
-            defer { check.close() }
-            if (try? await check.connect(timeoutSeconds: timeoutSeconds)) != nil {
+            if await probeWebOSHandshake(host: host, port: candidatePort, timeoutSeconds: timeoutSeconds) {
                 return LGDeviceInfo(
                     id: "lg-\(host)",
                     name: "LG TV (\(host))",
@@ -96,6 +94,52 @@ actor LGTVClient {
             }
         }
         return nil
+    }
+
+    /// Verifies that `host:port` actually completes a WebSocket handshake (WSS :3001 or WS :3000)
+    /// without triggering an on-screen pairing prompt.
+    static func probeWebOSHandshake(host: String, port: UInt16, timeoutSeconds: TimeInterval = 1.0) async -> Bool {
+        let scheme = (port == 3001) ? "wss" : "ws"
+        guard let url = URL(string: "\(scheme)://\(host):\(port)/") else { return false }
+        let delegate = LocalLANTrustDelegate()
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeoutSeconds
+        config.timeoutIntervalForResource = timeoutSeconds
+        let sess = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        let ws = sess.webSocketTask(with: url)
+        ws.resume()
+        defer {
+            ws.cancel(with: .normalClosure, reason: nil)
+            sess.invalidateAndCancel()
+        }
+
+        let upgraded: Bool = await withCheckedContinuation { cont in
+            let box = LGProbeContinuationBox(cont)
+            ws.sendPing { error in
+                box.resume(error == nil)
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds) {
+                box.resume(false)
+            }
+        }
+        return upgraded
+    }
+
+    private final class LGProbeContinuationBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cont: CheckedContinuation<Bool, Never>?
+
+        init(_ cont: CheckedContinuation<Bool, Never>) {
+            self.cont = cont
+        }
+
+        func resume(_ value: Bool) {
+            lock.lock()
+            let pending = cont
+            cont = nil
+            lock.unlock()
+            pending?.resume(returning: value)
+        }
     }
 
     static func buildRegisterPayload(clientKey: String?) -> String {

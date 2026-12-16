@@ -1,15 +1,33 @@
 import Foundation
 
-/// Persists paired Apple TV credentials (with owner-only 0600 permissions),
-/// discovered host IPs, and per-device app grid ordering under `~/.config/apple-tv-remote`.
+/// Persisted metadata for previously discovered/paired TVs so sleeping devices retain
+/// their actual brand, name, ports, and Wake-on-LAN MAC address across scans.
+struct CachedTVDevice: Codable, Equatable {
+    let deviceId: String
+    let name: String
+    let host: String
+    let platform: TVPlatform
+    let model: String
+    let os: String
+    let companionPort: UInt16
+    let airplayPort: UInt16
+    let servicePort: UInt16
+    let macAddress: String?
+    let adbAvailable: Bool
+}
+
+/// Persists paired TV credentials (with owner-only 0600 permissions),
+/// discovered host IPs, cached paired device metadata, and per-device app grid ordering.
 final class CredentialStore {
     let configDir: URL
     private let credsFile: URL
     private let hostsFile: URL
+    private let devicesFile: URL
     private let appOrderFile: URL
 
     private(set) var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
     private(set) var knownHosts: [String] = []
+    private(set) var cachedDevicesById: [String: CachedTVDevice] = [:]
     private(set) var appOrderByDeviceId: [String: [String]] = [:]
 
     init(directory: URL? = nil) {
@@ -17,6 +35,7 @@ final class CredentialStore {
         self.configDir = base
         self.credsFile = base.appendingPathComponent("native_credentials.json")
         self.hostsFile = base.appendingPathComponent("known_hosts.json")
+        self.devicesFile = base.appendingPathComponent("known_devices.json")
         self.appOrderFile = base.appendingPathComponent("app_order.json")
         load()
     }
@@ -30,6 +49,10 @@ final class CredentialStore {
         if let data = try? Data(contentsOf: hostsFile),
            let decoded = try? JSONDecoder().decode([String].self, from: data) {
             knownHosts = decoded
+        }
+        if let data = try? Data(contentsOf: devicesFile),
+           let decoded = try? JSONDecoder().decode([String: CachedTVDevice].self, from: data) {
+            cachedDevicesById = decoded
         }
         if let data = try? Data(contentsOf: appOrderFile),
            let decoded = try? JSONDecoder().decode([String: [String]].self, from: data) {
@@ -48,7 +71,9 @@ final class CredentialStore {
 
     func removeCredentials(for deviceId: String) {
         credentialsByDeviceId.removeValue(forKey: deviceId)
+        cachedDevicesById.removeValue(forKey: deviceId)
         saveCredentials()
+        saveCachedDevices()
     }
 
     func rememberHost(_ host: String) {
@@ -57,6 +82,23 @@ final class CredentialStore {
         try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(knownHosts) {
             try? data.write(to: hostsFile, options: [.atomic])
+        }
+    }
+
+    func rememberDevice(_ device: CachedTVDevice) {
+        cachedDevicesById[device.deviceId] = device
+        rememberHost(device.host)
+        saveCachedDevices()
+    }
+
+    func cachedPairedDevices() -> [CachedTVDevice] {
+        cachedDevicesById.values.filter { credentialsByDeviceId[$0.deviceId] != nil }
+    }
+
+    private func saveCachedDevices() {
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(cachedDevicesById) {
+            try? data.write(to: devicesFile, options: [.atomic])
         }
     }
 

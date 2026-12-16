@@ -46,12 +46,14 @@ final class DeviceDiscovery {
     ) async -> ScanResult {
         let isExplicit = !explicitHosts.isEmpty
         var openPortsByHost: [String: Set<UInt16>] = [:]
+        var verifiedPortsByHost: [String: Set<UInt16>] = [:]
         var ssdpLocations: [String: Set<String>] = [:]
         var localNetworkDenied = false
 
         if isExplicit {
             let ports = sweepPorts + explicitExtraPorts
             openPortsByHost = await probeOpenPorts(hosts: Set(explicitHosts), ports: ports, timeoutMs: 800)
+            verifiedPortsByHost = openPortsByHost
             // Ensure explicitly entered hosts still get probed even if a slow Wi-Fi TV missed the port check
             for h in explicitHosts where openPortsByHost[h] == nil {
                 openPortsByHost[h] = Set(ports)
@@ -65,6 +67,7 @@ final class DeviceDiscovery {
 
             localNetworkDenied = bonjourResult.policyDenied
             openPortsByHost = subnetOpenPorts
+            verifiedPortsByHost = subnetOpenPorts
             ssdpLocations = ssdpResult.locationsByHost
 
             // Also run a fast targeted port check (including Sony :80 and Vizio :9000) on known/Bonjour/SSDP/ARP hosts
@@ -80,6 +83,7 @@ final class DeviceDiscovery {
             )
             for (ip, ports) in extraOpen {
                 openPortsByHost[ip, default: []].formUnion(ports)
+                verifiedPortsByHost[ip, default: []].formUnion(ports)
             }
             // Never drop Bonjour-discovered or previously known TV hosts if the fast raw TCP check missed them
             for ip in bonjourResult.hosts.union(knownHosts) where openPortsByHost[ip] == nil {
@@ -98,8 +102,9 @@ final class DeviceDiscovery {
         await withTaskGroup(of: [DiscoveredEndpoint].self) { group in
             for (host, ports) in openPortsByHost {
                 let locs = ssdpLocations[host] ?? []
+                let verified = verifiedPortsByHost[host] ?? []
                 group.addTask {
-                    await probeHost(host, openPorts: ports, ssdpLocations: locs, explicit: isExplicit)
+                    await probeHost(host, openPorts: ports, verifiedOpenPorts: verified, ssdpLocations: locs, explicit: isExplicit)
                 }
             }
             for await items in group {
@@ -118,6 +123,7 @@ final class DeviceDiscovery {
     private static func probeHost(
         _ host: String,
         openPorts: Set<UInt16>,
+        verifiedOpenPorts: Set<UInt16>,
         ssdpLocations: Set<String>,
         explicit: Bool
     ) async -> [DiscoveredEndpoint] {
@@ -125,7 +131,8 @@ final class DeviceDiscovery {
         let checkApple = openPorts.contains(7000)
         let checkSamsung = openPorts.contains(8001)
         let checkRoku = openPorts.contains(8060)
-        let checkLG = openPorts.contains(3001) || openPorts.contains(3000) || !ssdpLocations.isEmpty
+        // Only check LG via ports 3001/3000 when those ports were genuinely confirmed open (never synthetic fallback)
+        let checkLG = verifiedOpenPorts.contains(3001) || verifiedOpenPorts.contains(3000) || !ssdpLocations.isEmpty
         let checkVizio = openPorts.contains(7345) || openPorts.contains(9000)
         let checkSony = openPorts.contains(80)
         let checkAndroid = openPorts.contains(6466)
@@ -133,7 +140,7 @@ final class DeviceDiscovery {
         async let appleTask: DiscoveredEndpoint? = checkApple ? probeAppleTV(host: host, timeoutSeconds: timeout) : nil
         async let samsungTask: DiscoveredEndpoint? = checkSamsung ? probeSamsung(host: host, timeoutSeconds: timeout) : nil
         async let rokuTask: DiscoveredEndpoint? = checkRoku ? probeRoku(host: host, timeoutSeconds: timeout) : nil
-        async let lgTask: DiscoveredEndpoint? = checkLG ? probeLG(host: host, openPorts: openPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
+        async let lgTask: DiscoveredEndpoint? = checkLG ? probeLG(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
         async let vizioTask: DiscoveredEndpoint? = checkVizio ? probeVizio(host: host, timeoutSeconds: timeout) : nil
         async let sonyTask: DiscoveredEndpoint? = checkSony ? probeSony(host: host, timeoutSeconds: timeout) : nil
         async let androidTask: DiscoveredEndpoint? = checkAndroid ? probeAndroidTV(host: host, timeoutSeconds: timeout) : nil
@@ -146,12 +153,17 @@ final class DeviceDiscovery {
         if let apple { found.append(apple) }
         if let samsung { found.append(samsung) }
         if let roku { found.append(roku) }
-        if let lg { found.append(lg) }
         if let vizio { found.append(vizio) }
         if let sony {
             found.append(sony)
         } else if let android {
             found.append(android)
+        }
+        // Only accept a generic port-only LG match if no other TV brand already claimed this IP
+        if let lg {
+            if !lg.deviceId.hasPrefix("lg-") || found.isEmpty {
+                found.append(lg)
+            }
         }
 
         // Only probe Fire TV if this IP wasn't already identified as another TV brand AND a Fire TV port is open
@@ -233,7 +245,7 @@ final class DeviceDiscovery {
 
     private static func probeLG(
         host: String,
-        openPorts: Set<UInt16>,
+        verifiedOpenPorts: Set<UInt16>,
         ssdpLocations: Set<String>,
         timeoutSeconds: TimeInterval
     ) async -> DiscoveredEndpoint? {
@@ -256,28 +268,31 @@ final class DeviceDiscovery {
                         deviceId: info.id,
                         companionPort: 0,
                         airplayPort: 0,
-                        servicePort: openPorts.contains(3001) ? 3001 : (openPorts.contains(3000) ? 3000 : info.port),
+                        servicePort: verifiedOpenPorts.contains(3001) ? 3001 : (verifiedOpenPorts.contains(3000) ? 3000 : info.port),
                         macAddress: info.macAddress,
                         adbAvailable: false
                     )
                 }
             }
         }
-        if openPorts.contains(3001) || openPorts.contains(3000) {
-            let port: UInt16 = openPorts.contains(3001) ? 3001 : 3000
-            return DiscoveredEndpoint(
-                name: "LG TV (\(host))",
-                host: host,
-                platform: .lg,
-                model: "LG webOS TV",
-                os: "webOS",
-                deviceId: "lg-\(host)",
-                companionPort: 0,
-                airplayPort: 0,
-                servicePort: port,
-                macAddress: nil,
-                adbAvailable: false
-            )
+        // Only classify by port if 3001 or 3000 was genuinely open AND completes an actual WebSocket handshake
+        let candidatePorts: [UInt16] = [3001, 3000].filter { verifiedOpenPorts.contains($0) }
+        for port in candidatePorts {
+            if await LGTVClient.probeWebOSHandshake(host: host, port: port, timeoutSeconds: min(1.0, timeoutSeconds)) {
+                return DiscoveredEndpoint(
+                    name: "LG TV (\(host))",
+                    host: host,
+                    platform: .lg,
+                    model: "LG webOS TV",
+                    os: "webOS",
+                    deviceId: "lg-\(host)",
+                    companionPort: 0,
+                    airplayPort: 0,
+                    servicePort: port,
+                    macAddress: nil,
+                    adbAvailable: false
+                )
+            }
         }
         return nil
     }

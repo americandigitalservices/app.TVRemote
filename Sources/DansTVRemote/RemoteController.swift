@@ -386,11 +386,46 @@ final class RemoteController: ObservableObject {
         let trimmed = manualHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let explicit = trimmed.isEmpty ? [] : [trimmed]
 
-        // Fast path: probe previously known TV hosts immediately (<0.2s) so paired TVs show up right away
+        // Fast path: show cached paired TVs immediately, then probe known hosts (<0.2s)
         var combinedFound: [DeviceDiscovery.DiscoveredEndpoint] = []
+        if explicit.isEmpty {
+            let cachedInitial = store.cachedPairedDevices().map { cached in
+                DeviceDiscovery.DiscoveredEndpoint(
+                    name: cached.name,
+                    host: cached.host,
+                    platform: cached.platform,
+                    model: cached.model,
+                    os: cached.os,
+                    deviceId: cached.deviceId,
+                    companionPort: cached.companionPort,
+                    airplayPort: cached.airplayPort,
+                    servicePort: cached.servicePort,
+                    macAddress: cached.macAddress,
+                    adbAvailable: cached.adbAvailable
+                )
+            }
+            if !cachedInitial.isEmpty && devices.isEmpty {
+                mergeDiscoveredEndpoints(cachedInitial, replaceAll: false)
+            }
+        }
         if explicit.isEmpty && !store.knownHosts.isEmpty {
             let quickFound = await DeviceDiscovery.scan(knownHosts: [], explicitHosts: store.knownHosts)
             if !quickFound.isEmpty {
+                for ep in quickFound {
+                    store.rememberDevice(CachedTVDevice(
+                        deviceId: ep.deviceId,
+                        name: ep.name,
+                        host: ep.host,
+                        platform: ep.platform,
+                        model: ep.model,
+                        os: ep.os,
+                        companionPort: ep.companionPort,
+                        airplayPort: ep.airplayPort,
+                        servicePort: ep.servicePort,
+                        macAddress: ep.macAddress,
+                        adbAvailable: ep.adbAvailable
+                    ))
+                }
                 combinedFound.append(contentsOf: quickFound)
                 mergeDiscoveredEndpoints(quickFound, replaceAll: false)
             }
@@ -399,9 +434,40 @@ final class RemoteController: ObservableObject {
         let scanResult = await DeviceDiscovery.scanDetailed(knownHosts: store.knownHosts, explicitHosts: explicit)
         let found = scanResult.endpoints
         for ep in found {
-            store.rememberHost(ep.host)
+            store.rememberDevice(CachedTVDevice(
+                deviceId: ep.deviceId,
+                name: ep.name,
+                host: ep.host,
+                platform: ep.platform,
+                model: ep.model,
+                os: ep.os,
+                companionPort: ep.companionPort,
+                airplayPort: ep.airplayPort,
+                servicePort: ep.servicePort,
+                macAddress: ep.macAddress,
+                adbAvailable: ep.adbAvailable
+            ))
         }
         combinedFound.append(contentsOf: found)
+        if explicit.isEmpty {
+            // Preserve previously paired TVs that are currently asleep/powered off under their real brand & name
+            let liveIds = Set(combinedFound.map(\.deviceId))
+            for cached in store.cachedPairedDevices() where !liveIds.contains(cached.deviceId) {
+                combinedFound.append(DeviceDiscovery.DiscoveredEndpoint(
+                    name: cached.name,
+                    host: cached.host,
+                    platform: cached.platform,
+                    model: cached.model,
+                    os: cached.os,
+                    deviceId: cached.deviceId,
+                    companionPort: cached.companionPort,
+                    airplayPort: cached.airplayPort,
+                    servicePort: cached.servicePort,
+                    macAddress: cached.macAddress,
+                    adbAvailable: cached.adbAvailable
+                ))
+            }
+        }
         mergeDiscoveredEndpoints(combinedFound, replaceAll: explicit.isEmpty)
 
         if devices.isEmpty {

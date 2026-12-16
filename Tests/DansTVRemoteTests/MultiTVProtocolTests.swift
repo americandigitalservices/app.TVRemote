@@ -351,6 +351,53 @@ final class MultiTVProtocolTests: XCTestCase {
         let apps = LGTVClient.parseLaunchPoints(lpPayload)
         XCTAssertEqual(apps.map(\.name), ["Netflix", "YouTube"])
         XCTAssertEqual(apps[0].iconURL, "http://192.168.1.70/nf.png")
+
+        // Non-LG XML must never parse as LG
+        XCTAssertNil(LGTVClient.parseSSDPDescriptionXML("<root><device><manufacturer>Samsung Electronics</manufacturer></device></root>", host: "192.168.1.65"))
+    }
+
+    func testUnreachableCachedHostNeverFabricatesFakeLGTVAndCachesRealMetadata() async throws {
+        // Scanning an unreachable IP via explicitHosts must NOT produce a synthetic LG TV
+        let fakeResults = await DeviceDiscovery.scan(knownHosts: [], explicitHosts: ["192.0.2.254"], timeoutSeconds: 0.4)
+        XCTAssertTrue(fakeResults.isEmpty, "Unreachable IP must not be misidentified as LG TV")
+
+        // Verify CredentialStore caches real TV metadata and only returns paired cached devices
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DansTVRemoteCacheTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CredentialStore(directory: tempDir)
+        let samsungCached = CachedTVDevice(
+            deviceId: "22222222-3333-4444-5555-aabbccddee02",
+            name: "Living Room Samsung TV",
+            host: "192.168.1.65",
+            platform: .samsung,
+            model: "UN50H6350",
+            os: "Orsay (SmartView)",
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: 8000,
+            macAddress: "aa:bb:cc:dd:ee:02",
+            adbAvailable: false
+        )
+        store.rememberDevice(samsungCached)
+        // Not paired yet -> should not appear in cachedPairedDevices
+        XCTAssertTrue(store.cachedPairedDevices().isEmpty)
+
+        var creds = StoredDeviceCredentials()
+        creds.platform = .samsung
+        creds.samsungToken = "hj3:2:5C0549CC32C18391F4B3A02DA188800E"
+        store.setCredentials(creds, for: samsungCached.deviceId)
+
+        let reloaded = CredentialStore(directory: tempDir)
+        let pairedCached = reloaded.cachedPairedDevices()
+        XCTAssertEqual(pairedCached.count, 1)
+        XCTAssertEqual(pairedCached.first?.platform, .samsung)
+        XCTAssertEqual(pairedCached.first?.name, "Living Room Samsung TV")
+        XCTAssertEqual(pairedCached.first?.servicePort, 8000)
+
+        reloaded.removeCredentials(for: samsungCached.deviceId)
+        XCTAssertTrue(reloaded.cachedPairedDevices().isEmpty)
     }
 
     // MARK: - Android TV / Google TV Remote v2
