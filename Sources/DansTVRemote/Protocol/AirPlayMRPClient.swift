@@ -592,14 +592,21 @@ actor AirPlayMRPClient {
 
         // 2. RTSP SETUP (Event Channel)
         let hostName = PlatformDevice.localizedName
+        #if os(macOS)
+        let osName = "Mac OS X"
+        let osVersion = "14.0"
+        #else
+        let osName = "iOS"
+        let osVersion = "17.0"
+        #endif
         let setup1Plist: [String: Any] = [
             "isRemoteControlOnly": true,
-            "osName": "Mac OS X",
+            "osName": osName,
             "sourceVersion": "550.10",
             "timingProtocol": "None",
-            "model": "MacBookPro18,1",
+            "model": PlatformDevice.companionModel,
             "deviceID": DeviceIdentity.localMAC,
-            "osVersion": "14.0",
+            "osVersion": osVersion,
             "osBuildVersion": "23A344",
             "macAddress": DeviceIdentity.localMAC,
             "sessionUUID": UUID().uuidString.uppercased(),

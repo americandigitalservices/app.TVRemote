@@ -65,6 +65,7 @@
 		C3A3B24EF5716B793E389C0B /* TCPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */; };
 		CA0853CEAE98E2DEF87BE086 /* TCPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */; };
 		D144E894B50A9E3041ECCAE6 /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D9C6B595CCE59C31C14E78 /* AppLog.swift */; };
+		D3296F93683C3BDF0C466533 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 2188C282857435AE653A35AE /* PrivacyInfo.xcprivacy */; };
 		DD1802CF2FF13FEFE2DD0DEB /* HAPCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B61316016392F2848A070 /* HAPCrypto.swift */; };
 		E09CB0C40B705987F2F9BF0C /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F469D970BDC7A749A0C6485C /* RemoteView.swift */; };
 		E199C78A6A3905196F33D17A /* DeviceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E128E476E3829F2B86681DC /* DeviceDiscovery.swift */; };
@@ -73,6 +74,7 @@
 		EABBA1729E7EC35254C7A0F9 /* ADBClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 797DBC6A4F3A704FDC677F4B /* ADBClient.swift */; };
 		F05BD1BF8A22263AE87F5EF7 /* VizioTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2158F6F6E59F3EC4A6EC003 /* VizioTVClient.swift */; };
 		F2CA53AF97BB991487022D88 /* LGTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 227859D3702077789C22B0CF /* LGTVClient.swift */; };
+		FA93359EFDBA85EE00D58BB5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 2188C282857435AE653A35AE /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,6 +95,7 @@
 		111FE81883B322248F467471 /* TVExtrasSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVExtrasSheet.swift; sourceTree = "<group>"; };
 		198B61316016392F2848A070 /* HAPCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAPCrypto.swift; sourceTree = "<group>"; };
 		1E3AD3E60AFB40829C951910 /* MultiTVProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiTVProtocolTests.swift; sourceTree = "<group>"; };
+		2188C282857435AE653A35AE /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		227859D3702077789C22B0CF /* LGTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LGTVClient.swift; sourceTree = "<group>"; };
 		2A762752DBEE7002381D3A17 /* CompanionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClient.swift; sourceTree = "<group>"; };
 		31BA51AF884EB56A2A51A768 /* GlobalHotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkeyManager.swift; sourceTree = "<group>"; };
@@ -238,6 +241,7 @@
 			isa = PBXGroup;
 			children = (
 				76316217028900A5E7089DB3 /* Assets.xcassets */,
+				2188C282857435AE653A35AE /* PrivacyInfo.xcprivacy */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -349,6 +353,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				392478B74E5D845B008FC514 /* Assets.xcassets in Resources */,
+				D3296F93683C3BDF0C466533 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -357,6 +362,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E730677C66FE20C02DADB5D8 /* Assets.xcassets in Resources */,
+				FA93359EFDBA85EE00D58BB5 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -686,6 +692,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Resources/DansTVRemoteiOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 9ZXF22A8H2;
@@ -707,6 +714,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Resources/DansTVRemoteiOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 9ZXF22A8H2;

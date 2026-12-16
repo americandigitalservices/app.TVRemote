@@ -28,6 +28,7 @@ targets:
     sources:
       - path: Sources/DansTVRemote
       - path: Resources/Assets.xcassets
+      - path: Resources/PrivacyInfo.xcprivacy
     info:
       path: Resources/Info.plist
       properties:
@@ -38,6 +39,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSUIElement: true
+        ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Dan's TV Remote needs local network access to discover and control Apple TV, Samsung, LG, Roku, Fire TV, Google TV, Vizio, and Sony TVs on your Wi-Fi.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -96,13 +98,18 @@ targets:
           - Views/RemoteWindowBridge.swift
       - path: Sources/DansTVRemoteiOS
       - path: Resources/Assets.xcassets
+      - path: Resources/PrivacyInfo.xcprivacy
+    entitlements:
+      path: Resources/DansTVRemoteiOS.entitlements
     info:
       path: Resources/Info-iOS.plist
       properties:
         CFBundleDisplayName: Dan's TV Remote
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations:
