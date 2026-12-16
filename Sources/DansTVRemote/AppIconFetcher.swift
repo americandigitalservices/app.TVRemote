@@ -64,8 +64,15 @@ final class AppIconLoader: ObservableObject {
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        self.cacheDir = caches.appendingPathComponent("DansTVRemote/AppIcons-v2", isDirectory: true)
+        self.cacheDir = caches.appendingPathComponent("DansTVRemote/AppIcons-v3", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        // Purge legacy v2 cache (which could contain mismatched third-party search icons on iOS)
+        let legacyV2 = caches.appendingPathComponent("DansTVRemote/AppIcons-v2", isDirectory: true)
+        if FileManager.default.fileExists(atPath: legacyV2.path) {
+            Task.detached(priority: .utility) {
+                try? FileManager.default.removeItem(at: legacyV2)
+            }
+        }
     }
 
     func loadIcons(for apps: [TVApp]) {
@@ -107,14 +114,11 @@ final class AppIconLoader: ObservableObject {
                     }
                 }
 
-                #if os(macOS)
-                // 2. Special built-in tvOS icons rendered & cached to disk
+                // 2. Built-in tvOS apps that have no macOS equivalent (Computers, Sing):
+                //    render crisp authentic Apple TV icons cross-platform on both macOS and iOS.
                 if appId == "com.apple.TVHomeSharing" || appId == "com.apple.Sing" {
                     let renderedData: Data? = await Task.detached(priority: .userInitiated) {
-                        let img = appId == "com.apple.TVHomeSharing"
-                            ? Self.renderComputersIcon()
-                            : Self.renderSingIcon()
-                        guard let img, let png = Self.pngData(for: img) else { return nil }
+                        guard let png = Self.renderBuiltInIconPNG(for: appId) else { return nil }
                         try? png.write(to: diskURL, options: [.atomic])
                         return png
                     }.value
@@ -124,6 +128,7 @@ final class AppIconLoader: ObservableObject {
                     }
                 }
 
+                #if os(macOS)
                 // 3. Local macOS system app icon (pixel-trimmed off main thread and cached if no App Store mapping)
                 if let localPath, FileManager.default.fileExists(atPath: localPath) {
                     let shouldCacheLocal = (mappedStoreId == nil)
@@ -140,13 +145,30 @@ final class AppIconLoader: ObservableObject {
                         if shouldCacheLocal { return }
                     }
                 }
+                #else
+                // 3. On iOS, render authentic tvOS icons for system apps not listed on the App Store
+                //    (App Store, Settings, Search) so they never fall back to random third-party results.
+                if appId == "com.apple.TVAppStore" || appId == "com.apple.TVSettings" || appId == "com.apple.TVSearch" {
+                    let renderedData: Data? = await Task.detached(priority: .userInitiated) {
+                        guard let png = Self.renderBuiltInIconPNG(for: appId) else { return nil }
+                        try? png.write(to: diskURL, options: [.atomic])
+                        return png
+                    }.value
+                    if let renderedData, let img = PlatformImage(data: renderedData) {
+                        self?.icons[appId] = img
+                        return
+                    }
+                }
                 #endif
 
                 // 4. Fetch official 512x512 square artwork from iTunes Lookup API
                 let lookupBundleId = mappedStoreId ?? appId
+                // Never fuzzy-search by display name for Apple system bundles (prevents matching
+                // unrelated third-party apps like "Tiny Computers" or "Smart Search & Web Browser").
+                let allowNameSearch = mappedStoreId == nil && !appId.hasPrefix("com.apple.")
                 if let data = await Self.fetchIconData(
                     bundleID: lookupBundleId,
-                    name: mappedStoreId != nil ? nil : appName
+                    name: allowNameSearch ? appName : nil
                 ),
                    let img = PlatformImage(data: data) {
                     await Task.detached(priority: .utility) {
@@ -226,61 +248,253 @@ final class AppIconLoader: ObservableObject {
         guard let cropped = cg.cropping(to: cropRect) else { return icon }
         return NSImage(cgImage: cropped, size: NSSize(width: cropped.width, height: cropped.height))
     }
-
-    /// Renders macOS's real Mac computer icon centered on a square tile for Computers (Home Sharing).
-    nonisolated private static func renderComputersIcon() -> NSImage? {
-        guard let computer = NSImage(named: NSImage.computerName) else { return nil }
-        let size = NSSize(width: 192, height: 192)
-        let out = NSImage(size: size)
-        out.lockFocus()
-        defer { out.unlockFocus() }
-
-        let bg = NSGradient(
-            starting: NSColor(red: 0.96, green: 0.54, blue: 0.16, alpha: 1.0),
-            ending: NSColor(red: 0.88, green: 0.34, blue: 0.12, alpha: 1.0)
-        )
-        bg?.draw(in: NSRect(origin: .zero, size: size), angle: -90)
-
-        let iconSize: CGFloat = 128
-        let target = NSRect(
-            x: (size.width - iconSize) / 2,
-            y: (size.height - iconSize) / 2,
-            width: iconSize,
-            height: iconSize
-        )
-        computer.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1.0)
-        return out
-    }
-
-    /// Renders a square Apple Music Sing-styled icon (Apple Music pink-red gradient + microphone glyph).
-    nonisolated private static func renderSingIcon() -> NSImage? {
-        let size = NSSize(width: 192, height: 192)
-        let out = NSImage(size: size)
-        out.lockFocus()
-        defer { out.unlockFocus() }
-
-        let bg = NSGradient(
-            starting: NSColor(red: 0.98, green: 0.34, blue: 0.45, alpha: 1.0),
-            ending: NSColor(red: 0.88, green: 0.13, blue: 0.33, alpha: 1.0)
-        )
-        bg?.draw(in: NSRect(origin: .zero, size: size), angle: -90)
-
-        let config = NSImage.SymbolConfiguration(pointSize: 78, weight: .semibold)
-            .applying(.init(paletteColors: [.white]))
-        if let mic = NSImage(systemSymbolName: "music.mic", accessibilityDescription: nil)?
-            .withSymbolConfiguration(config) {
-            let s = mic.size
-            let target = NSRect(
-                x: (size.width - s.width) / 2,
-                y: (size.height - s.height) / 2,
-                width: s.width,
-                height: s.height
-            )
-            mic.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1.0)
-        }
-        return out
-    }
     #endif
+
+    // MARK: - Cross-Platform Built-In tvOS Icon Renderer
+
+    /// Renders authentic full-bleed 256×256 PNG icons for built-in Apple TV apps that are not
+    /// listed on the public App Store (Computers/Home Sharing, Search, App Store, Settings, Sing).
+    nonisolated static func renderBuiltInIconPNG(for bundleId: String) -> Data? {
+        let size: CGFloat = 256
+        #if os(macOS)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(size),
+            pixelsHigh: Int(size),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ),
+        let nsCtx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        let prev = NSGraphicsContext.current
+        NSGraphicsContext.current = nsCtx
+        defer { NSGraphicsContext.current = prev }
+        let cg = nsCtx.cgContext
+        // Flip into top-left coordinates to match UIKit's UIGraphicsImageRenderer
+        cg.translateBy(x: 0, y: size)
+        cg.scaleBy(x: 1, y: -1)
+        guard drawBuiltInIcon(bundleId: bundleId, in: cg, size: size) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+        #else
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
+        var drawn = false
+        let png = renderer.pngData { rendererCtx in
+            drawn = drawBuiltInIcon(bundleId: bundleId, in: rendererCtx.cgContext, size: size)
+        }
+        return drawn ? png : nil
+        #endif
+    }
+
+    nonisolated private static func drawBuiltInIcon(bundleId: String, in ctx: CGContext, size: CGFloat) -> Bool {
+        switch bundleId {
+        case "com.apple.TVHomeSharing":
+            // Apple TV Computers (Home Sharing): warm orange gradient + white house with orange music note inside
+            drawVerticalGradient(
+                in: ctx, size: size,
+                top: (1.00, 0.59, 0.14),
+                bottom: (0.91, 0.30, 0.10)
+            )
+            drawSymbol(
+                "house.fill",
+                pointSize: 122,
+                weight: .semibold,
+                rgba: (1, 1, 1, 1),
+                center: CGPoint(x: size * 0.5, y: size * 0.49),
+                in: ctx
+            )
+            drawSymbol(
+                "music.note",
+                pointSize: 54,
+                weight: .bold,
+                rgba: (0.93, 0.36, 0.11, 1),
+                center: CGPoint(x: size * 0.49, y: size * 0.57),
+                in: ctx
+            )
+            return true
+
+        case "com.apple.TVSearch":
+            // Apple TV Search: vibrant Apple blue gradient + crisp white magnifying glass
+            drawVerticalGradient(
+                in: ctx, size: size,
+                top: (0.13, 0.71, 1.00),
+                bottom: (0.02, 0.42, 0.96)
+            )
+            // Subtle glass lens sheen behind the loupe
+            ctx.saveGState()
+            ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.14))
+            ctx.fillEllipse(in: CGRect(x: size * 0.24, y: size * 0.23, width: size * 0.37, height: size * 0.37))
+            ctx.restoreGState()
+            drawSymbol(
+                "magnifyingglass",
+                pointSize: 118,
+                weight: .semibold,
+                rgba: (1, 1, 1, 1),
+                center: CGPoint(x: size * 0.5, y: size * 0.5),
+                in: ctx
+            )
+            return true
+
+        case "com.apple.TVAppStore":
+            // Apple App Store: vibrant blue gradient + white geometric "A" formed by 3 overlapping rounded strokes
+            drawVerticalGradient(
+                in: ctx, size: size,
+                top: (0.14, 0.72, 1.00),
+                bottom: (0.05, 0.43, 0.98)
+            )
+            ctx.saveGState()
+            ctx.setLineCap(.round)
+            ctx.setLineWidth(size * 0.086)
+            ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.96))
+
+            // Left diagonal leg (top-center to bottom-left)
+            ctx.move(to: CGPoint(x: size * 0.535, y: size * 0.215))
+            ctx.addLine(to: CGPoint(x: size * 0.255, y: size * 0.725))
+            ctx.strokePath()
+
+            // Right diagonal leg (top-center to bottom-right)
+            ctx.move(to: CGPoint(x: size * 0.465, y: size * 0.215))
+            ctx.addLine(to: CGPoint(x: size * 0.745, y: size * 0.725))
+            ctx.strokePath()
+
+            // Horizontal crossbar
+            ctx.move(to: CGPoint(x: size * 0.195, y: size * 0.625))
+            ctx.addLine(to: CGPoint(x: size * 0.805, y: size * 0.625))
+            ctx.strokePath()
+            ctx.restoreGState()
+            return true
+
+        case "com.apple.TVSettings":
+            // Apple TV Settings: brushed metallic gray gradient + crisp precision gear emblem
+            drawVerticalGradient(
+                in: ctx, size: size,
+                top: (0.64, 0.66, 0.71),
+                bottom: (0.38, 0.40, 0.45)
+            )
+            drawSymbol(
+                "gearshape.fill",
+                pointSize: 138,
+                weight: .regular,
+                rgba: (0.94, 0.95, 0.97, 0.96),
+                center: CGPoint(x: size * 0.5, y: size * 0.5),
+                in: ctx
+            )
+            ctx.saveGState()
+            ctx.setStrokeColor(CGColor(srgbRed: 0.38, green: 0.40, blue: 0.45, alpha: 0.85))
+            ctx.setLineWidth(size * 0.042)
+            ctx.strokeEllipse(in: CGRect(x: size * 0.37, y: size * 0.37, width: size * 0.26, height: size * 0.26))
+            ctx.restoreGState()
+            return true
+
+        case "com.apple.Sing":
+            // Apple Music Sing: Apple Music pink-red gradient + white microphone
+            drawVerticalGradient(
+                in: ctx, size: size,
+                top: (0.98, 0.34, 0.45),
+                bottom: (0.88, 0.13, 0.33)
+            )
+            drawSymbol(
+                "music.mic",
+                pointSize: 112,
+                weight: .semibold,
+                rgba: (1, 1, 1, 1),
+                center: CGPoint(x: size * 0.5, y: size * 0.5),
+                in: ctx
+            )
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    nonisolated private static func drawVerticalGradient(
+        in ctx: CGContext,
+        size: CGFloat,
+        top: (CGFloat, CGFloat, CGFloat),
+        bottom: (CGFloat, CGFloat, CGFloat)
+    ) {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let colors = [
+            CGColor(colorSpace: cs, components: [top.0, top.1, top.2, 1.0])!,
+            CGColor(colorSpace: cs, components: [bottom.0, bottom.1, bottom.2, 1.0])!,
+        ] as CFArray
+        if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0, 1]) {
+            ctx.drawLinearGradient(
+                grad,
+                start: CGPoint(x: size / 2, y: 0),
+                end: CGPoint(x: size / 2, y: size),
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+            )
+        }
+    }
+
+    nonisolated private static func drawSymbol(
+        _ name: String,
+        pointSize: CGFloat,
+        weight: SymbolWeight,
+        rgba: (CGFloat, CGFloat, CGFloat, CGFloat),
+        center: CGPoint,
+        in ctx: CGContext
+    ) {
+        #if os(macOS)
+        let nsWeight: NSFont.Weight = {
+            switch weight {
+            case .regular: return .regular
+            case .semibold: return .semibold
+            case .bold: return .bold
+            }
+        }()
+        let color = NSColor(srgbRed: rgba.0, green: rgba.1, blue: rgba.2, alpha: rgba.3)
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: nsWeight)
+            .applying(.init(paletteColors: [color]))
+        guard let sym = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return }
+        let symSize = sym.size
+        var rect = NSRect(origin: .zero, size: symSize)
+        guard let symCG = sym.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return }
+        // Because ctx is flipped (top-left origin), unflip locally before cgContext.draw(cgImage:)
+        ctx.saveGState()
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(symCG, in: CGRect(x: -symSize.width / 2, y: -symSize.height / 2, width: symSize.width, height: symSize.height))
+        ctx.restoreGState()
+        #else
+        let uiWeight: UIImage.SymbolWeight = {
+            switch weight {
+            case .regular: return .regular
+            case .semibold: return .semibold
+            case .bold: return .bold
+            }
+        }()
+        let color = UIColor(red: rgba.0, green: rgba.1, blue: rgba.2, alpha: rgba.3)
+        let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: uiWeight)
+        guard let sym = UIImage(systemName: name, withConfiguration: config)?
+            .withTintColor(color, renderingMode: .alwaysOriginal) else { return }
+        let symSize = sym.size
+        let drawRect = CGRect(
+            x: center.x - symSize.width / 2,
+            y: center.y - symSize.height / 2,
+            width: symSize.width,
+            height: symSize.height
+        )
+        UIGraphicsPushContext(ctx)
+        sym.draw(in: drawRect)
+        UIGraphicsPopContext()
+        #endif
+    }
+
+    private enum SymbolWeight {
+        case regular
+        case semibold
+        case bold
+    }
 
     nonisolated private static func fetchIconData(bundleID: String, name: String?) async -> Data? {
         let country = Locale.current.region?.identifier.lowercased() ?? "us"
