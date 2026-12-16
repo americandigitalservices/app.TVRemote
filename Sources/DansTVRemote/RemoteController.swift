@@ -135,6 +135,11 @@ final class RemoteController: ObservableObject {
     @Published var statusMessage: String?
     @Published var errorMessage: String?
     @Published var localNetworkDenied = false
+    @Published var isDemoMode = false
+
+    static let demoDeviceId = "demo-virtual-tv"
+    private var demoVolume = 42
+    private var demoMuted = false
 
     // Pairing sheet state
     @Published var pairingDevice: TVDevice?
@@ -210,7 +215,10 @@ final class RemoteController: ObservableObject {
     private let lastDeviceKey = "lastConnectedDeviceId"
 
     var currentCapabilities: TVCapabilities {
-        connectedDevice?.capabilities ?? []
+        if isDemoMode {
+            return [.nowPlaying, .scrubbing, .apps, .liveKeyboard, .inputSource, .extendedControls, .numberPad, .colorButtons, .hdmiInputs, .channelControls]
+        }
+        return connectedDevice?.capabilities ?? []
     }
 
     init() {
@@ -1403,6 +1411,7 @@ final class RemoteController: ObservableObject {
         vizioClient = nil
         sonyClient = nil
         connectedDevice = nil
+        isDemoMode = false
         isAirPlayConnected = false
         isKeyboardFocusedOnTV = false
         nowPlaying = nil
@@ -1410,6 +1419,140 @@ final class RemoteController: ObservableObject {
         liveTextLastSent = ""
         refreshDeviceFlags()
         statusMessage = "Disconnected"
+    }
+
+    // MARK: - Demo TV Mode (Offline / App Review Sandbox Preview)
+
+    func connectDemoTV() async {
+        await disconnect()
+        errorMessage = nil
+        isDemoMode = true
+        demoVolume = 42
+        demoMuted = false
+
+        let demoDevice = TVDevice(
+            id: Self.demoDeviceId,
+            name: "Demo Living Room TV",
+            address: "127.0.0.1",
+            platform: .samsung,
+            model: "Universal Demo TV",
+            os: "Demo Mode",
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: 0,
+            samsungTokenSaved: true,
+            connected: true
+        )
+        connectedDevice = demoDevice
+        isAirPlayConnected = true
+        nowPlaying = NowPlayingInfo(
+            connected: true,
+            title: "Sample 4K Stream",
+            artist: "Demo Living Room TV",
+            album: nil,
+            mediaType: "Video",
+            deviceState: "Playing",
+            position: 420,
+            totalTime: 2880,
+            appName: "Apple TV",
+            appId: "com.apple.TVWatchList",
+            artworkBase64: nil,
+            error: nil
+        )
+        apps = Self.demoAppsList
+        iconLoader.loadIcons(for: apps)
+        statusMessage = "Demo Mode — simulated TV active"
+
+        nowPlayingTicker?.cancel()
+        nowPlayingTicker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, self.isDemoMode, let np = self.nowPlaying else { break }
+                if np.deviceState == "Playing", let pos = np.position, let total = np.totalTime {
+                    let next = (pos + 1 >= total) ? 0 : pos + 1
+                    self.nowPlaying = NowPlayingInfo(
+                        connected: true,
+                        title: np.title,
+                        artist: np.artist,
+                        album: np.album,
+                        mediaType: np.mediaType,
+                        deviceState: np.deviceState,
+                        position: next,
+                        totalTime: total,
+                        appName: np.appName,
+                        appId: np.appId,
+                        artworkBase64: np.artworkBase64,
+                        error: nil
+                    )
+                }
+            }
+        }
+    }
+
+    private static let demoAppsList: [TVApp] = [
+        TVApp(id: "com.apple.TVWatchList", name: "Apple TV"),
+        TVApp(id: "com.netflix.Netflix", name: "Netflix"),
+        TVApp(id: "com.google.ios.youtube", name: "YouTube"),
+        TVApp(id: "com.disney.disneyplus", name: "Disney+"),
+        TVApp(id: "com.amazon.aiv.AIVApp", name: "Prime Video"),
+        TVApp(id: "com.hulu.plus", name: "Hulu"),
+        TVApp(id: "com.plexapp.plex", name: "Plex"),
+        TVApp(id: "com.apple.TVMusic", name: "Music"),
+        TVApp(id: "com.apple.TVSearch", name: "Search"),
+        TVApp(id: "com.apple.TVSettings", name: "Settings"),
+    ]
+
+    private func handleDemoCommand(_ action: String) {
+        switch action {
+        case "play_pause":
+            if let np = nowPlaying {
+                let nextState = (np.deviceState == "Playing") ? "Paused" : "Playing"
+                nowPlaying = NowPlayingInfo(
+                    connected: true,
+                    title: np.title,
+                    artist: np.artist,
+                    album: np.album,
+                    mediaType: np.mediaType,
+                    deviceState: nextState,
+                    position: np.position,
+                    totalTime: np.totalTime,
+                    appName: np.appName,
+                    appId: np.appId,
+                    artworkBase64: np.artworkBase64,
+                    error: nil
+                )
+                statusMessage = "Demo TV: \(nextState)"
+            }
+        case "skip_backward":
+            if let np = nowPlaying, let pos = np.position {
+                seek(to: max(0, pos - 10))
+                statusMessage = "Demo TV: Skip Back 10s"
+            }
+        case "skip_forward":
+            if let np = nowPlaying, let pos = np.position {
+                let cap = np.totalTime ?? (pos + 10)
+                seek(to: min(cap, pos + 10))
+                statusMessage = "Demo TV: Skip Forward 10s"
+            }
+        case "volume_up":
+            demoMuted = false
+            demoVolume = min(100, demoVolume + 4)
+            statusMessage = "Demo TV Volume: \(demoVolume)%"
+        case "volume_down":
+            demoMuted = false
+            demoVolume = max(0, demoVolume - 4)
+            statusMessage = "Demo TV Volume: \(demoVolume)%"
+        case "mute":
+            demoMuted.toggle()
+            statusMessage = demoMuted ? "Demo TV: Muted" : "Demo TV: Unmuted (\(demoVolume)%)"
+        case "turn_on":
+            statusMessage = "Demo TV: Awake"
+        case "turn_off":
+            statusMessage = "Demo TV: Standby"
+        default:
+            let label = action.replacingOccurrences(of: "_", with: " ").capitalized
+            statusMessage = "Demo TV: \(label)"
+        }
     }
 
     private func startAppleTVNowPlayingTicker() {
@@ -1596,6 +1739,10 @@ final class RemoteController: ObservableObject {
             errorMessage = "Not connected to a TV."
             return
         }
+        if isDemoMode {
+            handleDemoCommand(action)
+            return
+        }
 
         switch device.platform {
         case .appleTV:
@@ -1765,6 +1912,10 @@ final class RemoteController: ObservableObject {
     func toggleMute() {
         PlatformHaptics.tap()
         guard let device = connectedDevice else { return }
+        if isDemoMode {
+            handleDemoCommand("mute")
+            return
+        }
         if device.platform != .appleTV {
             sendCommand("mute")
             return
@@ -2121,6 +2272,11 @@ final class RemoteController: ObservableObject {
 
     func updateLiveText(_ newText: String) {
         guard let device = connectedDevice else { return }
+        if isDemoMode {
+            liveTextLastSent = newText
+            statusMessage = newText.isEmpty ? "Demo TV: Keyboard ready" : "Demo TV Typing: \(newText)"
+            return
+        }
         switch device.platform {
         case .appleTV:
             Task {
@@ -2211,6 +2367,10 @@ final class RemoteController: ObservableObject {
         guard let device = connectedDevice else { return }
         let prevLen = liveTextLastSent.count
         liveTextLastSent = ""
+        if isDemoMode {
+            statusMessage = "Demo TV: Cleared text"
+            return
+        }
         switch device.platform {
         case .appleTV:
             Task {
@@ -2258,6 +2418,11 @@ final class RemoteController: ObservableObject {
 
     func fetchApps() async {
         guard let device = connectedDevice else { return }
+        if isDemoMode {
+            apps = Self.demoAppsList
+            iconLoader.loadIcons(for: apps)
+            return
+        }
         let list: [TVApp]
         switch device.platform {
         case .appleTV:
@@ -2311,13 +2476,31 @@ final class RemoteController: ObservableObject {
               fromIdx != toIdx else { return }
         let moved = apps.remove(at: fromIdx)
         apps.insert(moved, at: toIdx)
-        if let deviceId = connectedDevice?.id {
+        if !isDemoMode, let deviceId = connectedDevice?.id {
             store.setAppOrder(apps.map(\.id), for: deviceId)
         }
     }
 
     func launchApp(_ app: TVApp) {
         guard let device = connectedDevice else { return }
+        if isDemoMode {
+            nowPlaying = NowPlayingInfo(
+                connected: true,
+                title: "Watching on \(app.name)",
+                artist: "Demo Living Room TV",
+                album: nil,
+                mediaType: "Video",
+                deviceState: "Playing",
+                position: 0,
+                totalTime: 2400,
+                appName: app.name,
+                appId: app.id,
+                artworkBase64: nil,
+                error: nil
+            )
+            statusMessage = "Demo TV: Launched \(app.name)"
+            return
+        }
         Task {
             do {
                 switch device.platform {
@@ -2359,6 +2542,24 @@ final class RemoteController: ObservableObject {
     }
 
     func seek(to seconds: Int) {
+        if isDemoMode, let np = nowPlaying {
+            let clamped = max(0, min(np.totalTime ?? seconds, seconds))
+            nowPlaying = NowPlayingInfo(
+                connected: true,
+                title: np.title,
+                artist: np.artist,
+                album: np.album,
+                mediaType: np.mediaType,
+                deviceState: np.deviceState,
+                position: clamped,
+                totalTime: np.totalTime,
+                appName: np.appName,
+                appId: np.appId,
+                artworkBase64: np.artworkBase64,
+                error: nil
+            )
+            return
+        }
         guard let ap = airplayClient else { return }
         Task { await ap.seek(to: seconds) }
     }

@@ -560,4 +560,74 @@ final class ProtocolAndStateTests: XCTestCase {
         XCTAssertLessThan(proMaxKeyboard.clickpadDiameter, proMax.clickpadDiameter)
         XCTAssertGreaterThanOrEqual(proMaxKeyboard.clickpadDiameter, 172)
     }
+
+    // MARK: - App Store Compliance, Security & Demo Mode
+
+    func testCredentialStoreExcludesSecretsFromCloudBackup() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("danstvremote-backup-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CredentialStore(directory: tempDir)
+        let creds = StoredDeviceCredentials(samsungToken: "test-token")
+        store.setCredentials(creds, for: "dev-1")
+
+        let credsURL = tempDir.appendingPathComponent("native_credentials.json")
+        let values = try credsURL.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+    }
+
+    func testPrivateLANHostValidationRejectsPublicInternetHosts() {
+        XCTAssertTrue(LocalLANTrustDelegate.isPrivateLANHost("192.168.1.50"))
+        XCTAssertTrue(LocalLANTrustDelegate.isPrivateLANHost("10.0.0.12"))
+        XCTAssertTrue(LocalLANTrustDelegate.isPrivateLANHost("172.16.4.8"))
+        XCTAssertTrue(LocalLANTrustDelegate.isPrivateLANHost("172.31.255.1"))
+        XCTAssertTrue(LocalLANTrustDelegate.isPrivateLANHost("Living-Room.local"))
+        XCTAssertTrue(LocalLANTrustDelegate.isPrivateLANHost("127.0.0.1"))
+
+        XCTAssertFalse(LocalLANTrustDelegate.isPrivateLANHost("172.32.0.1"))
+        XCTAssertFalse(LocalLANTrustDelegate.isPrivateLANHost("8.8.8.8"))
+        XCTAssertFalse(LocalLANTrustDelegate.isPrivateLANHost("example.com"))
+        XCTAssertFalse(LocalLANTrustDelegate.isPrivateLANHost("1.1.1.1"))
+    }
+
+    func testPrivacyManifestDeclaresRequiredReasonAPIs() throws {
+        let manifestURL = Bundle(for: AppIconLoader.self).url(forResource: "PrivacyInfo", withExtension: "xcprivacy")
+        XCTAssertNotNil(manifestURL, "PrivacyInfo.xcprivacy must be bundled in the app target")
+        guard let manifestURL else { return }
+        let data = try Data(contentsOf: manifestURL)
+        let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        XCTAssertEqual(plist?["NSPrivacyTracking"] as? Bool, false)
+        let accessed = plist?["NSPrivacyAccessedAPITypes"] as? [[String: Any]] ?? []
+        let types = Set(accessed.compactMap { $0["NSPrivacyAccessedAPIType"] as? String })
+        XCTAssertTrue(types.contains("NSPrivacyAccessedAPICategoryUserDefaults"))
+        XCTAssertTrue(types.contains("NSPrivacyAccessedAPICategorySystemBootTime"))
+    }
+
+    @MainActor
+    func testDemoTVModeSupportsPlaybackControlsAndCleanDisconnect() async {
+        let controller = RemoteController()
+        await controller.connectDemoTV()
+
+        XCTAssertTrue(controller.isDemoMode)
+        XCTAssertEqual(controller.connectedDevice?.id, RemoteController.demoDeviceId)
+        XCTAssertEqual(controller.nowPlaying?.deviceState, "Playing")
+        XCTAssertTrue(controller.currentCapabilities.contains(.extendedControls))
+        XCTAssertFalse(controller.apps.isEmpty)
+
+        controller.sendCommand("play_pause")
+        XCTAssertEqual(controller.nowPlaying?.deviceState, "Paused")
+
+        controller.seek(to: 900)
+        XCTAssertEqual(controller.nowPlaying?.position, 900)
+
+        controller.launchApp(TVApp(id: "com.netflix.Netflix", name: "Netflix"))
+        XCTAssertEqual(controller.nowPlaying?.appName, "Netflix")
+        XCTAssertEqual(controller.nowPlaying?.deviceState, "Playing")
+
+        await controller.disconnect()
+        XCTAssertFalse(controller.isDemoMode)
+        XCTAssertNil(controller.connectedDevice)
+        XCTAssertNil(controller.nowPlaying)
+    }
 }

@@ -637,6 +637,8 @@ struct RemoteView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(controller.connectedDevice.map { "Selected TV: \($0.name)" } ?? "Select TV")
+            .accessibilityHint("Opens list of nearby TVs on your Wi-Fi")
             #if os(macOS)
             .popover(isPresented: $showDevicePicker, arrowEdge: .bottom) {
                 devicePickerPopover
@@ -718,10 +720,20 @@ struct RemoteView: View {
                 showShortcutsSheet = true
             }
             #endif
-            if let dev = controller.connectedDevice, dev.platform != .roku {
+            if controller.isDemoMode {
+                Divider()
+                Button("Exit Demo TV") {
+                    Task { await controller.disconnect() }
+                }
+            } else if let dev = controller.connectedDevice, dev.platform != .roku {
                 Divider()
                 Button("Unpair \(dev.name)", role: .destructive) {
                     Task { await controller.unpair(device: dev) }
+                }
+            } else if controller.connectedDevice == nil {
+                Divider()
+                Button("Try Demo TV") {
+                    Task { await controller.connectDemoTV() }
                 }
             }
             #if os(macOS)
@@ -840,7 +852,7 @@ struct RemoteView: View {
 
                     statusBadge(text: "Offline", dotColor: .orange.opacity(0.85), muted: true, fontSize: metrics.badgeFontSize)
                 }
-            } else if let dev = controller.connectedDevice, !dev.capabilities.contains(.nowPlaying) {
+            } else if let dev = controller.connectedDevice, !controller.currentCapabilities.contains(.nowPlaying) {
                 // Clean TV status card for platforms without local Now Playing telemetry (Samsung Tizen, Fire TV Native)
                 HStack(spacing: 10) {
                     RoundedRectangle(cornerRadius: artRadius, style: .continuous)
@@ -1226,6 +1238,10 @@ struct RemoteView: View {
             clickpadHoldTask?.cancel()
             clickpadHoldTask = nil
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Navigation Clickpad")
+        .accessibilityHint("Tap edges to navigate, tap center to select, or swipe to scroll")
+        .accessibilityAddTraits(.isButton)
         #endif
         .frame(width: diameter, height: diameter)
         .onHover { hovering in
@@ -1821,10 +1837,27 @@ struct RemoteView: View {
                     }
                     .padding(.vertical, 6)
                 } else {
-                    Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No TVs discovered yet.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .padding(.vertical, 6)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No TVs discovered yet.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if controller.isDemoMode {
+                            Button("Exit Demo TV") {
+                                showDevicePicker = false
+                                Task { await controller.disconnect() }
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                        } else {
+                            Button("Try Demo TV") {
+                                showDevicePicker = false
+                                Task { await controller.connectDemoTV() }
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(.vertical, 6)
                 }
             } else {
                 ForEach(controller.devices) { device in
