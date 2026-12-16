@@ -1291,23 +1291,27 @@ final class RemoteController: ObservableObject {
         let ap = AirPlayMRPClient(host: device.address, port: device.airplayPort)
         await ap.setNowPlayingHandler { [weak self] info in
             Task { @MainActor in
-                self?.nowPlaying = info
+                guard let self, self.airplayClient == nil || self.airplayClient === ap else { return }
+                self.nowPlaying = info
             }
         }
         await ap.setKeyboardFocusHandler { [weak self] focused in
             Task { @MainActor in
-                self?.isKeyboardFocusedOnTV = focused
+                guard let self, self.airplayClient == nil || self.airplayClient === ap else { return }
+                self.isKeyboardFocusedOnTV = focused
             }
         }
         await ap.setDisconnectHandler { [weak self] in
             Task { @MainActor in
-                await self?.handleAirPlayDropped()
+                guard let self, self.airplayClient === ap else { return }
+                await self.handleAirPlayDropped()
             }
         }
         do {
             try await ap.connect(credentials: apCreds)
             self.airplayClient = ap
             self.isAirPlayConnected = true
+            self.nowPlaying = await ap.buildNowPlayingSnapshot()
             if stored.airplay == nil {
                 var updated = stored
                 updated.airplay = fallbackCompCreds

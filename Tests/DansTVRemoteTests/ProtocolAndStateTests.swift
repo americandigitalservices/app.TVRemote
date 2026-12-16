@@ -432,4 +432,95 @@ final class ProtocolAndStateTests: XCTestCase {
         let recorded = states.withLock { $0 }
         XCTAssertEqual(recorded, [true, false])
     }
+
+    private func makeSetNowPlayingClientProtobuf(bundleId: String, displayName: String? = nil) -> Data {
+        MRPMessageBuilder.wrap(type: .setNowPlayingClient, extensionField: 50) { msg in
+            msg.writeMessage(field: 1) { client in
+                client.writeString(field: 2, value: bundleId)
+                if let displayName { client.writeString(field: 7, value: displayName) }
+            }
+        }
+    }
+
+    private func makeSetNowPlayingPlayerProtobuf(bundleId: String, playerId: String) -> Data {
+        MRPMessageBuilder.wrap(type: .setNowPlayingPlayer, extensionField: 51) { msg in
+            msg.writeMessage(field: 1) { path in
+                path.writeMessage(field: 2) { client in
+                    client.writeString(field: 2, value: bundleId)
+                }
+                path.writeMessage(field: 3) { player in
+                    player.writeString(field: 1, value: playerId)
+                }
+            }
+        }
+    }
+
+    private func makeUpdateClientProtobuf(bundleId: String, displayName: String) -> Data {
+        MRPMessageBuilder.wrap(type: .updateClient, extensionField: 59) { msg in
+            msg.writeMessage(field: 1) { client in
+                client.writeString(field: 2, value: bundleId)
+                client.writeString(field: 7, value: displayName)
+            }
+        }
+    }
+
+    func testMRPConnectBurstDoesNotLetBackgroundYouTubeOrTVMusicHijackNetflix() async {
+        for netflixPlaybackState in [Int64(1), Int64(2)] {
+            let expectedState = netflixPlaybackState == 1 ? "Playing" : "Paused"
+            let client = AirPlayMRPClient(host: "127.0.0.1", port: 7000)
+            let emitted = SendableBox<[NowPlayingInfo]>([])
+            await client.setNowPlayingHandler { info in
+                emitted.withLock { $0.append(info) }
+            }
+
+            // Replay exact captured tvOS initial connect burst:
+            // #6  SetNowPlayingClient(Netflix)
+            await client.handleMRPProtobuf(makeSetNowPlayingClientProtobuf(bundleId: "com.netflix.Netflix"))
+            // #7-8 AirPlay Stopped
+            await client.handleMRPProtobuf(makeUpdateClientProtobuf(bundleId: "com.apple.TVAirPlay", displayName: "AirPlay"))
+            await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "com.apple.TVAirPlay", displayName: "AirPlay", playbackState: 3))
+            // #10 Placeholder bundle ID in state 2
+            await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "$(PRODUCT_BUNDLE_IDENTIFIER)", displayName: "", playbackState: 2))
+            // #12-13 Background suspended Fandango in state 2 (no metadata)
+            await client.handleMRPProtobuf(makeUpdateClientProtobuf(bundleId: "com.vudu.VuduIosClient", displayName: "Fandango"))
+            await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "com.vudu.VuduIosClient", displayName: "Fandango", playbackState: 2))
+            // #24-25 Background suspended YouTube in state 2 (no metadata)
+            await client.handleMRPProtobuf(makeUpdateClientProtobuf(bundleId: "com.google.ios.youtube", displayName: "YouTube"))
+            await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "com.google.ios.youtube", displayName: "YouTube", playbackState: 2))
+            // #27-28 Active Netflix Playing/Paused (no metadata)
+            await client.handleMRPProtobuf(makeUpdateClientProtobuf(bundleId: "com.netflix.Netflix", displayName: "Netflix"))
+            await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "com.netflix.Netflix", displayName: "Netflix", playbackState: netflixPlaybackState))
+            // #30-32 TVMusic announces its internal player and Stopped state — must NOT clobber Netflix!
+            await client.handleMRPProtobuf(makeUpdateClientProtobuf(bundleId: "com.apple.TVMusic", displayName: "Music"))
+            await client.handleMRPProtobuf(makeSetNowPlayingPlayerProtobuf(bundleId: "com.apple.TVMusic", playerId: "Music"))
+            await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "com.apple.TVMusic", displayName: "Music", playbackState: 3))
+
+            let finalSnap = await client.buildNowPlayingSnapshot()
+            XCTAssertEqual(finalSnap.appId, "com.netflix.Netflix")
+            XCTAssertEqual(finalSnap.appName, "Netflix")
+            XCTAssertEqual(finalSnap.deviceState, expectedState)
+
+            // Verify zero transient flicker to YouTube, Fandango, TVMusic, or placeholder bundle during the burst
+            let seenApps = Set(emitted.withLock { $0 }.compactMap(\.appId))
+            XCTAssertFalse(seenApps.contains("com.google.ios.youtube"), "YouTube flickered during connect burst: \(seenApps)")
+            XCTAssertFalse(seenApps.contains("com.vudu.VuduIosClient"), "Fandango flickered during connect burst: \(seenApps)")
+            XCTAssertFalse(seenApps.contains("$(PRODUCT_BUNDLE_IDENTIFIER)"), "Placeholder bundle flickered: \(seenApps)")
+            XCTAssertFalse(seenApps.contains("com.apple.TVMusic"), "TVMusic flickered during connect burst: \(seenApps)")
+        }
+    }
+
+    func testMRPHomescreenIdleIgnoresSuspendedBackgroundPausedApps() async {
+        let client = AirPlayMRPClient(host: "127.0.0.1", port: 7000)
+
+        // tvOS sets default TVMusic as Now Playing client when idle on Home Screen
+        await client.handleMRPProtobuf(makeSetNowPlayingClientProtobuf(bundleId: "com.apple.TVMusic", displayName: "Music"))
+        await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "com.apple.TVMusic", displayName: "Music", playbackState: 3))
+        // Suspended background apps still report pbState=2 with no metadata
+        await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "com.google.ios.youtube", displayName: "YouTube", playbackState: 2))
+        await client.handleMRPProtobuf(makeSetStateProtobuf(bundleId: "com.vudu.VuduIosClient", displayName: "Fandango", playbackState: 2))
+
+        let snap = await client.buildNowPlayingSnapshot()
+        XCTAssertEqual(snap.deviceState, "Idle")
+        XCTAssertNil(snap.appId)
+    }
 }

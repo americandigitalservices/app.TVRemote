@@ -383,6 +383,8 @@ actor AirPlayMRPClient {
     private var http: RawHTTPConnection?
     private var eventChannel: AirPlayEventChannel?
     private var dataChannel: AirPlayDataStreamChannel?
+    private var incomingContinuation: AsyncStream<Data>.Continuation?
+    private var incomingConsumerTask: Task<Void, Never>?
     private var feedbackTask: Task<Void, Never>?
 
     private var rtspCSeq = 0
@@ -411,6 +413,8 @@ actor AirPlayMRPClient {
     }
 
     private var clients: [String: TrackedClient] = [:]
+    /// Authoritative system Now Playing client set ONLY by MRP `SetNowPlayingClient` (type 46).
+    private var explicitNowPlayingClientId: String?
     private var activeClientBundleId: String?
     private var cachedArtworkByItemId: [String: Data] = [:]
     private var pendingArtworkItemId: String?
@@ -651,13 +655,24 @@ actor AirPlayMRPClient {
             outputInfo: "DataStream-Output-Encryption-Key",
             inputInfo: "DataStream-Input-Encryption-Key"
         )
+        // Process incoming MRP protobufs strictly in FIFO wire order so initial-connect
+        // state bursts (SetNowPlayingClient, UpdateClient, SetState, SetNowPlayingPlayer)
+        // never race across concurrent Tasks.
+        let (pbStream, pbContinuation) = AsyncStream<Data>.makeStream()
+        self.incomingContinuation = pbContinuation
+        self.incomingConsumerTask = Task { [weak self] in
+            for await pbData in pbStream {
+                guard let self else { break }
+                await self.handleMRPProtobuf(pbData)
+            }
+        }
         let dsChannel = AirPlayDataStreamChannel(
             host: host,
             port: UInt16(dataPort),
             outputKey: dsOut,
             inputKey: dsIn,
-            onProtobuf: { [weak self] pbData in
-                Task { await self?.handleMRPProtobuf(pbData) }
+            onProtobuf: { pbData in
+                pbContinuation.yield(pbData)
             },
             onClosed: { [weak self] in
                 Task { await self?.handleUnexpectedDrop(reason: "data stream closed") }
@@ -685,6 +700,10 @@ actor AirPlayMRPClient {
         intentionalDisconnect = true
         feedbackTask?.cancel()
         feedbackTask = nil
+        incomingContinuation?.finish()
+        incomingContinuation = nil
+        incomingConsumerTask?.cancel()
+        incomingConsumerTask = nil
         dataChannel?.close()
         dataChannel = nil
         eventChannel?.close()
@@ -692,6 +711,7 @@ actor AirPlayMRPClient {
         http?.close()
         http = nil
         clients.removeAll()
+        explicitNowPlayingClientId = nil
         activeClientBundleId = nil
         cachedArtworkByItemId.removeAll()
     }
@@ -721,7 +741,7 @@ actor AirPlayMRPClient {
     }
 
     func requestCurrentArtwork() {
-        guard let clientId = activeClientBundleId,
+        guard let clientId = explicitNowPlayingClientId ?? activeClientBundleId,
               let client = clients[clientId],
               let player = client.players[client.activePlayerId] else { return }
         dataChannel?.sendProtobuf(MRPMessageBuilder.playbackQueueRequest(location: player.location))
@@ -813,9 +833,10 @@ actor AirPlayMRPClient {
                 let r = ProtoReader(data: innerData)
                 if let clientData = r.first(1)?.dataValue {
                     let cr = ProtoReader(data: clientData)
-                    if let bundle = cr.first(2)?.stringValue {
+                    if let bundle = cr.first(2)?.stringValue, !Self.isIgnoredBundleId(bundle) {
                         let name = cr.first(7)?.stringValue
                         ensureClient(bundleId: bundle, displayName: name)
+                        explicitNowPlayingClientId = bundle
                         activeClientBundleId = bundle
                         emitNowPlaying()
                     }
@@ -826,10 +847,10 @@ actor AirPlayMRPClient {
                 let r = ProtoReader(data: innerData)
                 if let pathData = r.first(1)?.dataValue {
                     let path = MRPPlayerPath.parse(pathData)
+                    guard !Self.isIgnoredBundleId(path.clientBundleId) else { break }
                     ensureClient(bundleId: path.clientBundleId, displayName: path.clientDisplayName)
-                    if !path.clientBundleId.isEmpty {
-                        activeClientBundleId = path.clientBundleId
-                    }
+                    // SetNowPlayingPlayer selects the active player *within* path.clientBundleId;
+                    // it does NOT change the system's active Now Playing client (only SetNowPlayingClient does).
                     clients[path.clientBundleId]?.activePlayerId = path.playerId
                     emitNowPlaying()
                 }
@@ -839,7 +860,7 @@ actor AirPlayMRPClient {
                 let r = ProtoReader(data: innerData)
                 if let clientData = r.first(1)?.dataValue {
                     let cr = ProtoReader(data: clientData)
-                    if let bundle = cr.first(2)?.stringValue {
+                    if let bundle = cr.first(2)?.stringValue, !Self.isIgnoredBundleId(bundle) {
                         ensureClient(bundleId: bundle, displayName: cr.first(7)?.stringValue)
                         emitNowPlaying()
                     }
@@ -851,6 +872,7 @@ actor AirPlayMRPClient {
                 if let clientData = r.first(1)?.dataValue,
                    let bundle = ProtoReader(data: clientData).first(2)?.stringValue {
                     clients.removeValue(forKey: bundle)
+                    if explicitNowPlayingClientId == bundle { explicitNowPlayingClientId = nil }
                     if activeClientBundleId == bundle { activeClientBundleId = nil }
                     emitNowPlaying()
                 }
@@ -878,8 +900,14 @@ actor AirPlayMRPClient {
         }
     }
 
+    private static func isIgnoredBundleId(_ bundleId: String) -> Bool {
+        bundleId.isEmpty
+            || bundleId == "$(PRODUCT_BUNDLE_IDENTIFIER)"
+            || bundleId.hasPrefix("$(")
+    }
+
     private func ensureClient(bundleId: String, displayName: String?) {
-        guard !bundleId.isEmpty else { return }
+        guard !Self.isIgnoredBundleId(bundleId) else { return }
         if var existing = clients[bundleId] {
             if let displayName, !displayName.isEmpty { existing.displayName = displayName }
             clients[bundleId] = existing
@@ -893,15 +921,18 @@ actor AirPlayMRPClient {
         let path: MRPPlayerPath
         if let pathData = r.first(9)?.dataValue {
             path = MRPPlayerPath.parse(pathData)
-        } else if let activeBundle = activeClientBundleId {
+        } else if let activeBundle = explicitNowPlayingClientId ?? activeClientBundleId {
             path = MRPPlayerPath(clientBundleId: activeBundle, clientDisplayName: nil, playerId: "MediaRemote-DefaultPlayer", playerDisplayName: nil)
         } else {
             return
         }
 
+        guard !Self.isIgnoredBundleId(path.clientBundleId) else { return }
         let displayName = path.clientDisplayName ?? r.first(5)?.stringValue
         ensureClient(bundleId: path.clientBundleId, displayName: displayName)
-        if activeClientBundleId == nil { activeClientBundleId = path.clientBundleId }
+        if explicitNowPlayingClientId == nil && activeClientBundleId == nil {
+            activeClientBundleId = path.clientBundleId
+        }
 
         var player = clients[path.clientBundleId]?.players[path.playerId] ?? TrackedPlayer()
         if let pbState = r.first(6)?.intValue {
@@ -911,8 +942,14 @@ actor AirPlayMRPClient {
                 activeClientBundleId = path.clientBundleId
                 clients[path.clientBundleId]?.activePlayerId = path.playerId
             } else if pbState == 2, path.clientBundleId != "com.apple.TVMusic" {
-                if activeClientBundleId == nil || activeClientBundleId == "com.apple.TVMusic" {
-                    activeClientBundleId = path.clientBundleId
+                // Only promote a Paused client when tvOS has not explicitly declared a Now Playing
+                // client (or explicitly declared this client). When tvOS explicitly sets
+                // SetNowPlayingClient to com.apple.TVMusic (Home Screen idle) or another app,
+                // suspended background apps reporting playbackState=2 must not hijack activeClientBundleId.
+                if explicitNowPlayingClientId == nil || explicitNowPlayingClientId == path.clientBundleId {
+                    if activeClientBundleId == nil || activeClientBundleId == "com.apple.TVMusic" {
+                        activeClientBundleId = path.clientBundleId
+                    }
                 }
                 clients[path.clientBundleId]?.activePlayerId = path.playerId
             } else if pbState == 3 {
@@ -994,12 +1031,14 @@ actor AirPlayMRPClient {
             let path = MRPPlayerPath.parse(pathData)
             targetBundle = path.clientBundleId
             targetPlayer = path.playerId
-        } else if let activeBundle = activeClientBundleId {
+        } else if let activeBundle = explicitNowPlayingClientId ?? activeClientBundleId {
             targetBundle = activeBundle
             targetPlayer = clients[activeBundle]?.activePlayerId ?? "MediaRemote-DefaultPlayer"
         } else {
             return
         }
+
+        guard !Self.isIgnoredBundleId(targetBundle) else { return }
 
         ensureClient(bundleId: targetBundle, displayName: nil)
         guard var client = clients[targetBundle] else { return }
@@ -1107,30 +1146,69 @@ actor AirPlayMRPClient {
             artworkBase64: nil, error: nil
         )
 
-        // Pick the active client, falling back to any other actively Playing/Paused client
-        // so an idle default client (like com.apple.TVMusic) never masks Netflix/YouTube on launch.
-        var chosenBundle = activeClientBundleId
-        if let b = chosenBundle, let c = clients[b] {
-            let st = resolvePlayerAndMeta(for: c).state
-            if st == "Idle" || st == "Stopped" {
-                chosenBundle = nil
-            }
-        } else {
-            chosenBundle = nil
+        let isActivelyPlayingState: (String) -> Bool = { state in
+            state == "Playing" || state == "Loading" || state == "Seeking"
         }
 
-        if chosenBundle == nil {
-            if let playing = clients.values.first(where: {
-                let st = resolvePlayerAndMeta(for: $0).state
-                return st == "Playing" || st == "Loading" || st == "Seeking"
+        // Choose the authoritative client:
+        // 1. When tvOS explicitly declared a non-default Now Playing client via SetNowPlayingClient,
+        //    trust it unless a DIFFERENT client is actively Playing/Loading/Seeking. Never let
+        //    suspended background apps sitting in playbackState=2 (e.g. YouTube/Fandango) hijack it.
+        // 2. When no explicit non-TVMusic client is set (nil or default idle com.apple.TVMusic),
+        //    prefer any actively Playing/Loading/Seeking client, then activeClientBundleId if Paused,
+        //    then any Paused client with metadata/playback history (or any non-TVMusic Paused client
+        //    when no explicit client was declared yet).
+        var chosenBundle: String?
+
+        if let explicit = explicitNowPlayingClientId,
+           explicit != "com.apple.TVMusic",
+           let explicitClient = clients[explicit] {
+            let explicitState = resolvePlayerAndMeta(for: explicitClient).state
+            if isActivelyPlayingState(explicitState) || explicitState == "Paused" {
+                chosenBundle = explicit
+            } else if let playing = clients.values.first(where: {
+                $0.bundleId != explicit && isActivelyPlayingState(resolvePlayerAndMeta(for: $0).state)
             }) {
                 chosenBundle = playing.bundleId
-            } else if let paused = clients.values.first(where: {
-                resolvePlayerAndMeta(for: $0).state == "Paused"
-            }) {
-                chosenBundle = paused.bundleId
             } else {
-                chosenBundle = activeClientBundleId
+                // During the initial connect burst, SetNowPlayingClient arrives milliseconds before
+                // UpdateClient/SetState for that bundle. Wait cleanly as Idle instead of flashing
+                // a raw bundle ID or falling back to a stale background Paused app.
+                if explicitClient.displayName == nil && explicitClient.players.isEmpty {
+                    return idleSnapshot
+                }
+                chosenBundle = explicit
+            }
+        } else {
+            if let active = activeClientBundleId,
+               let activeClient = clients[active],
+               isActivelyPlayingState(resolvePlayerAndMeta(for: activeClient).state) {
+                chosenBundle = active
+            } else if let playing = clients.values.first(where: {
+                isActivelyPlayingState(resolvePlayerAndMeta(for: $0).state)
+            }) {
+                chosenBundle = playing.bundleId
+            } else if let active = activeClientBundleId,
+                      let activeClient = clients[active],
+                      resolvePlayerAndMeta(for: activeClient).state == "Paused" {
+                chosenBundle = active
+            } else if let pausedWithContent = clients.values
+                .sorted(by: { $0.bundleId < $1.bundleId })
+                .first(where: {
+                    guard $0.bundleId != "com.apple.TVMusic" else { return false }
+                    let resolved = resolvePlayerAndMeta(for: $0)
+                    return resolved.state == "Paused" && (resolved.meta != nil || resolved.player?.hasBeenPlaying == true)
+                }) {
+                chosenBundle = pausedWithContent.bundleId
+            } else if explicitNowPlayingClientId == nil,
+                      let pausedAny = clients.values
+                        .sorted(by: { $0.bundleId < $1.bundleId })
+                        .first(where: {
+                            $0.bundleId != "com.apple.TVMusic" && resolvePlayerAndMeta(for: $0).state == "Paused"
+                        }) {
+                chosenBundle = pausedAny.bundleId
+            } else {
+                chosenBundle = explicitNowPlayingClientId ?? activeClientBundleId
             }
         }
 
