@@ -18,6 +18,8 @@ enum AppLog {
     static let hisense = Logger(subsystem: subsystem, category: "hisense")
     static let philips = Logger(subsystem: subsystem, category: "philips")
     static let panasonic = Logger(subsystem: subsystem, category: "panasonic")
+    static let vestel = Logger(subsystem: subsystem, category: "vestel")
+    static let sharp = Logger(subsystem: subsystem, category: "sharp")
     static let icons = Logger(subsystem: subsystem, category: "icons")
 }
 

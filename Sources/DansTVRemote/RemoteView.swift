@@ -1802,6 +1802,8 @@ struct RemoteView: View {
         case .hisense: return Color(red: 0.00, green: 0.72, blue: 0.68)
         case .philips: return Color(red: 0.28, green: 0.56, blue: 0.98)
         case .panasonic: return Color(red: 0.20, green: 0.45, blue: 0.92)
+        case .vestel: return Color(red: 0.92, green: 0.36, blue: 0.32)
+        case .sharp: return Color(red: 0.96, green: 0.28, blue: 0.28)
         }
     }
 
@@ -2076,6 +2078,29 @@ struct RemoteView: View {
                                     .font(.caption2)
                                 } else {
                                     Text("4-digit PIN pairing (Encrypted)")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            case .vestel:
+                                Label("Instant Control (No PIN)", systemImage: "bolt.fill")
+                                    .font(.caption2)
+                                    .foregroundColor(.green.opacity(0.9))
+                            case .sharp:
+                                if !device.os.contains("Login") {
+                                    Label("Instant Control (Port 10002)", systemImage: "bolt.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                } else if device.sharpPaired {
+                                    Label("Signed In", systemImage: "checkmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
+                                    }
+                                    .platformLinkButton(color: .red)
+                                    .font(.caption2)
+                                } else {
+                                    Text("AQUOS Remote Control login")
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                 }

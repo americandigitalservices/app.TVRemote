@@ -28,8 +28,8 @@ final class DeviceDiscovery {
         let localNetworkDenied: Bool
     }
 
-    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555, 55000, 36669, 1926, 1925]
-    private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008]
+    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555, 55000, 36669, 1926, 1925, 56789]
+    private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008, 10002]
 
     static func scan(
         knownHosts: [String],
@@ -79,7 +79,7 @@ final class DeviceDiscovery {
             priorityHosts.formUnion(bonjourResult.hosts)
             priorityHosts.formUnion(ssdpResult.hosts)
             priorityHosts.formUnion(arpHosts)
-            let priorityPorts = sweepPorts + [80, 9000, 60000]
+            let priorityPorts = sweepPorts + [80, 9000, 60000, 10002]
             let extraOpen = await probeOpenPorts(
                 hosts: priorityHosts,
                 ports: priorityPorts,
@@ -155,6 +155,8 @@ final class DeviceDiscovery {
         let checkHisense = verifiedOpenPorts.contains(36669) || !ssdpLocations.isEmpty
         let checkPhilips = openPorts.contains(1926) || openPorts.contains(1925)
         let checkPanasonic = openPorts.contains(55000)
+        let checkVestel = verifiedOpenPorts.contains(56789)
+        let checkSharp = verifiedOpenPorts.contains(10002)
 
         async let appleTask: DiscoveredEndpoint? = checkApple ? probeAppleTV(host: host, timeoutSeconds: timeout) : nil
         async let samsungTask: DiscoveredEndpoint? = checkSamsung ? probeSamsung(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
@@ -166,9 +168,11 @@ final class DeviceDiscovery {
         async let hisenseTask: DiscoveredEndpoint? = checkHisense ? probeHisense(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
         async let philipsTask: DiscoveredEndpoint? = checkPhilips ? probePhilips(host: host, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
         async let panasonicTask: DiscoveredEndpoint? = checkPanasonic ? probePanasonic(host: host, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
+        async let vestelTask: DiscoveredEndpoint? = checkVestel ? probeVestel(host: host, ssdpLocations: ssdpLocations, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
+        async let sharpTask: DiscoveredEndpoint? = checkSharp ? probeSharp(host: host, timeoutSeconds: timeout) : nil
 
-        let (apple, samsung, roku, lg, vizio, sony, android, hisense, philips, panasonic) = await (
-            appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask, hisenseTask, philipsTask, panasonicTask
+        let (apple, samsung, roku, lg, vizio, sony, android, hisense, philips, panasonic, vestel, sharp) = await (
+            appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask, hisenseTask, philipsTask, panasonicTask, vestelTask, sharpTask
         )
 
         var found: [DiscoveredEndpoint] = []
@@ -184,7 +188,9 @@ final class DeviceDiscovery {
         } else if let android {
             found.append(android)
         }
+        if let vestel, found.isEmpty { found.append(vestel) }
         if let hisense, found.isEmpty { found.append(hisense) }
+        if let sharp, found.isEmpty { found.append(sharp) }
         // Only accept a generic port-only LG match if no other TV brand already claimed this IP
         if let lg {
             if !lg.deviceId.hasPrefix("lg-") || found.isEmpty {
@@ -420,6 +426,54 @@ final class DeviceDiscovery {
             platform: .vizio,
             model: info.modelName,
             os: "SmartCast",
+            deviceId: info.id,
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: info.port,
+            macAddress: nil,
+            adbAvailable: false
+        )
+    }
+
+    private static func probeVestel(
+        host: String,
+        ssdpLocations: Set<String>,
+        ssdpMac: String?,
+        timeoutSeconds: TimeInterval
+    ) async -> DiscoveredEndpoint? {
+        guard let info = await VestelTVClient.probeDeviceInfo(
+            host: host,
+            port: 56789,
+            ssdpLocations: ssdpLocations,
+            timeoutSeconds: min(1.4, timeoutSeconds)
+        ) else {
+            return nil
+        }
+        return DiscoveredEndpoint(
+            name: info.name,
+            host: host,
+            platform: .vestel,
+            model: info.model,
+            os: info.os,
+            deviceId: info.id,
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: info.port,
+            macAddress: ssdpMac ?? info.macAddress,
+            adbAvailable: false
+        )
+    }
+
+    private static func probeSharp(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
+        guard let info = await SharpAquosClient.probeDeviceInfo(host: host, port: 10002, timeoutSeconds: min(1.3, timeoutSeconds)) else {
+            return nil
+        }
+        return DiscoveredEndpoint(
+            name: info.name,
+            host: host,
+            platform: .sharp,
+            model: info.model,
+            os: info.os,
             deviceId: info.id,
             companionPort: 0,
             airplayPort: 0,

@@ -789,4 +789,28 @@ final class MultiTVProtocolTests: XCTestCase {
         let decrypted = try XCTUnwrap(PanasonicVieraCrypto.decryptPayload(encrypted, keys: keys))
         XCTAssertEqual(decrypted, secretXML)
     }
+
+    // MARK: - Vestel Smart Center (:56789) & Sharp Aquos (:10002)
+
+    func testVestelSmartCenterAndSharpAquosProtocolFraming() throws {
+        let vestelXML = "<root><device><friendlyName>Kitchen Toshiba</friendlyName><manufacturer>Vestel</manufacturer><modelName>MB180</modelName><UDN>uuid:vestel-1</UDN></device></root>"
+        let vInfo = try XCTUnwrap(VestelTVClient.parseSSDPDescriptionXML(vestelXML, host: "192.168.1.83"))
+        XCTAssertEqual(vInfo.name, "Kitchen Toshiba")
+        XCTAssertEqual(vInfo.port, 56789)
+        XCTAssertEqual(VestelTVClient.mapCommandToKeyCode("volume_up"), 1016)
+        XCTAssertEqual(VestelTVClient.mapCommandToKeyCode("select"), 1053)
+        XCTAssertEqual(VestelTVClient.buildRemoteKeyXML(code: 1016), "<?xml version='1.0' ?><remote><key code='1016'/></remote>")
+
+        // Sharp Aquos exact 9-byte padded ASCII commands
+        XCTAssertEqual(SharpAquosClient.formatCommand("POWR", param: "1"), "POWR1   \r")
+        XCTAssertEqual(SharpAquosClient.mapCommandToAquosString("turn_off"), "POWR0   \r")
+        XCTAssertEqual(SharpAquosClient.mapCommandToAquosString("hdmi2"), "IAVD2   \r")
+        XCTAssertEqual(SharpAquosClient.mapCommandToAquosString("up"), "RCKY41  \r")
+        XCTAssertEqual(SharpAquosClient.mapCommandToAquosString("volume_up"), "RCKY33  \r")
+        XCTAssertEqual(SharpAquosClient.parseCredentialInput("admin:secret").username, "admin")
+        XCTAssertEqual(SharpAquosClient.parseCredentialInput("admin:secret").password, "secret")
+        XCTAssertTrue(SharpAquosClient.isValidAquosProbeReply("Login:\r\n").requiresAuth)
+        XCTAssertTrue(SharpAquosClient.isValidAquosProbeReply("1\r").valid)
+        XCTAssertFalse(SharpAquosClient.isValidAquosProbeReply("HTTP/1.1 400").valid)
+    }
 }

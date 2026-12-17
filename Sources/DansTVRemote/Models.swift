@@ -12,6 +12,8 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
     case hisense
     case philips
     case panasonic
+    case vestel
+    case sharp
 
     var displayName: String {
         switch self {
@@ -26,6 +28,8 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .hisense: return "Hisense VIDAA"
         case .philips: return "Philips TV"
         case .panasonic: return "Panasonic VIERA"
+        case .vestel: return "Vestel Smart TV"
+        case .sharp: return "Sharp Aquos"
         }
     }
 
@@ -42,6 +46,8 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .hisense: return "Hisense"
         case .philips: return "Philips"
         case .panasonic: return "Panasonic"
+        case .vestel: return "Vestel"
+        case .sharp: return "Sharp"
         }
     }
 
@@ -58,6 +64,8 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .hisense: return "tv.fill"
         case .philips: return "sparkles.tv"
         case .panasonic: return "tv.and.mediabox"
+        case .vestel: return "tv"
+        case .sharp: return "tv.fill"
         }
     }
 }
@@ -101,6 +109,7 @@ struct TVDevice: Identifiable, Codable, Equatable {
     var hisensePaired: Bool = false
     var philipsPaired: Bool = false
     var panasonicPaired: Bool = false
+    var sharpPaired: Bool = false
     var adbAvailable: Bool = false
     var fireTVUseADB: Bool = false
     var connected: Bool = false
@@ -130,6 +139,10 @@ struct TVDevice: Identifiable, Codable, Equatable {
             return servicePort == 1925 ? true : philipsPaired
         case .panasonic:
             return os.contains("PIN") ? panasonicPaired : true
+        case .vestel:
+            return true
+        case .sharp:
+            return os.contains("Login") ? sharpPaired : true
         }
     }
 
@@ -175,6 +188,12 @@ struct TVDevice: Identifiable, Codable, Equatable {
             var caps: TVCapabilities = [.inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons]
             if macAddress != nil { caps.insert(.wakeOnLAN) }
             return caps
+        case .vestel:
+            var caps: TVCapabilities = [.inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons]
+            if macAddress != nil { caps.insert(.wakeOnLAN) }
+            return caps
+        case .sharp:
+            return [.inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons, .hdmiInputs]
         }
     }
 }
@@ -226,4 +245,7 @@ struct StoredDeviceCredentials: Codable {
     var panasonicAppId: String?
     var panasonicEncKey: String?
     var panasonicMac: String?
+    var vestelMac: String?
+    var sharpUsername: String?
+    var sharpPassword: String?
 }
