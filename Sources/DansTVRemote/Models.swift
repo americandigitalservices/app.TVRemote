@@ -123,10 +123,11 @@ struct TVDevice: Identifiable, Codable, Equatable {
         case .roku:
             return [.nowPlaying, .apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .hdmiInputs]
         case .fireTV:
-            if fireTVUseADB {
-                return [.nowPlaying, .apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .numberPad]
-            }
-            return [.apps, .liveKeyboard, .inputSource, .extendedControls]
+            var caps: TVCapabilities = fireTVUseADB
+                ? [.nowPlaying, .apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .numberPad]
+                : [.apps, .liveKeyboard, .inputSource, .extendedControls]
+            if macAddress != nil { caps.insert(.wakeOnLAN) }
+            return caps
         case .androidTV:
             var caps: TVCapabilities = [.apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons]
             if fireTVUseADB { caps.insert(.nowPlaying) }
@@ -176,6 +177,7 @@ struct StoredDeviceCredentials: Codable {
     var samsungMac: String?
     var fireTVClientToken: String?
     var fireTVUseADB: Bool?
+    var fireTVMac: String?
     var lgClientKey: String?
     var lgMac: String?
     var androidTVPaired: Bool?

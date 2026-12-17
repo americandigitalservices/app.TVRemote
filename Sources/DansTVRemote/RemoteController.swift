@@ -448,6 +448,7 @@ final class RemoteController: ObservableObject {
         let scanResult = await DeviceDiscovery.scanDetailed(knownHosts: store.knownHosts, explicitHosts: explicit)
         let found = scanResult.endpoints
         for ep in found {
+            let existingMac = store.cachedDevicesById[ep.deviceId]?.macAddress
             store.rememberDevice(CachedTVDevice(
                 deviceId: ep.deviceId,
                 name: ep.name,
@@ -458,7 +459,7 @@ final class RemoteController: ObservableObject {
                 companionPort: ep.companionPort,
                 airplayPort: ep.airplayPort,
                 servicePort: ep.servicePort,
-                macAddress: ep.macAddress,
+                macAddress: ep.macAddress ?? existingMac,
                 adbAvailable: ep.adbAvailable
             ))
         }
@@ -513,7 +514,7 @@ final class RemoteController: ObservableObject {
                 companionPort: ep.companionPort,
                 airplayPort: ep.airplayPort,
                 servicePort: ep.servicePort,
-                macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.lgMac ?? stored?.sonyMac,
+                macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.fireTVMac ?? stored?.lgMac ?? stored?.sonyMac,
                 companionPaired: stored?.companion != nil,
                 airplayPaired: stored?.airplay != nil,
                 samsungTokenSaved: ep.servicePort == 8000 ? SamsungEncryptedClient.isEncryptedToken(stored?.samsungToken) : (stored?.samsungToken != nil),
@@ -661,6 +662,7 @@ final class RemoteController: ObservableObject {
             var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
             stored.platform = .fireTV
             stored.fireTVUseADB = true
+            if let mac = device.macAddress { stored.fireTVMac = mac }
             store.setCredentials(stored, for: device.id)
 
             isPairingInProgress = false
@@ -773,6 +775,7 @@ final class RemoteController: ObservableObject {
                 stored.platform = .fireTV
                 stored.fireTVClientToken = token
                 stored.fireTVUseADB = false
+                if let mac = device.macAddress { stored.fireTVMac = mac }
                 store.setCredentials(stored, for: device.id)
                 refreshDeviceFlags()
 
@@ -1135,6 +1138,11 @@ final class RemoteController: ObservableObject {
         let client = FireTVClient(host: device.address, nativePort: device.servicePort > 0 ? device.servicePort : 8080)
         await client.connectNative(clientToken: token)
         await finalizeFireTVConnection(client: client, device: device, adbMode: false)
+        // Proactively wake Fire OS 7+ dormant :8080 Lightning remote service via DIAL so the first button tap is instant
+        let hostAddress = device.address
+        Task.detached(priority: .utility) {
+            _ = await FireTVClient.wakeNativeRemoteService(host: hostAddress)
+        }
     }
 
     private func finalizeFireTVConnection(client: FireTVClient, device: TVDevice, adbMode: Bool) async {
@@ -1843,11 +1851,29 @@ final class RemoteController: ObservableObject {
             }
 
         case .fireTV:
+            if action == "turn_on" {
+                let mac = device.macAddress ?? store.credentials(for: device.id)?.fireTVMac
+                if let mac {
+                    SamsungTVClient.sendWakeOnLAN(macAddress: mac, host: device.address)
+                    statusMessage = "Sent Wake-on-LAN to \(device.name)"
+                }
+                Task {
+                    guard let fire = fireTVClient else { return }
+                    do {
+                        try await fire.sendCommand(action)
+                        statusMessage = "Waking \(device.name)..."
+                    } catch {
+                        if mac == nil {
+                            errorMessage = "Fire TV command failed: \(error.localizedDescription)"
+                        }
+                    }
+                }
+                return
+            }
             Task {
                 guard let fire = fireTVClient else { return }
                 do {
                     try await fire.sendCommand(action)
-                    if action == "turn_on" { statusMessage = "Waking \(device.name)..." }
                     if action == "turn_off" { statusMessage = "Sleeping \(device.name)..." }
                 } catch {
                     errorMessage = "Fire TV command failed: \(error.localizedDescription)"

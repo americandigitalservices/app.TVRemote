@@ -28,7 +28,7 @@ final class DeviceDiscovery {
         let localNetworkDenied: Bool
     }
 
-    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 5555]
+    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555]
     private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008]
 
     static func scan(
@@ -48,6 +48,8 @@ final class DeviceDiscovery {
         var openPortsByHost: [String: Set<UInt16>] = [:]
         var verifiedPortsByHost: [String: Set<UInt16>] = [:]
         var ssdpLocations: [String: Set<String>] = [:]
+        var ssdpMacs: [String: String] = [:]
+        var bonjourFireTVHosts = Set<String>()
         var localNetworkDenied = false
 
         if isExplicit {
@@ -66,11 +68,13 @@ final class DeviceDiscovery {
             let (bonjourResult, ssdpResult, arpHosts, subnetOpenPorts) = await (bonjourTask, ssdpTask, arpTask, subnetTask)
 
             localNetworkDenied = bonjourResult.policyDenied
+            bonjourFireTVHosts = bonjourResult.fireTVHosts
             openPortsByHost = subnetOpenPorts
             verifiedPortsByHost = subnetOpenPorts
             ssdpLocations = ssdpResult.locationsByHost
+            ssdpMacs = ssdpResult.macByHost
 
-            // Also run a fast targeted port check (including Sony :80 and Vizio :9000) on known/Bonjour/SSDP/ARP hosts
+            // Also run a fast targeted port check (including Sony :80, Vizio :9000, and Fire TV DIAL :60000) on known/Bonjour/SSDP/ARP hosts
             var priorityHosts = Set<String>(knownHosts)
             priorityHosts.formUnion(bonjourResult.hosts)
             priorityHosts.formUnion(ssdpResult.hosts)
@@ -103,8 +107,18 @@ final class DeviceDiscovery {
             for (host, ports) in openPortsByHost {
                 let locs = ssdpLocations[host] ?? []
                 let verified = verifiedPortsByHost[host] ?? []
+                let mac = ssdpMacs[host]
+                let isFireBonjour = bonjourFireTVHosts.contains(host)
                 group.addTask {
-                    await probeHost(host, openPorts: ports, verifiedOpenPorts: verified, ssdpLocations: locs, explicit: isExplicit)
+                    await probeHost(
+                        host,
+                        openPorts: ports,
+                        verifiedOpenPorts: verified,
+                        ssdpLocations: locs,
+                        ssdpMac: mac,
+                        isBonjourFireTV: isFireBonjour,
+                        explicit: isExplicit
+                    )
                 }
             }
             for await items in group {
@@ -125,6 +139,8 @@ final class DeviceDiscovery {
         openPorts: Set<UInt16>,
         verifiedOpenPorts: Set<UInt16>,
         ssdpLocations: Set<String>,
+        ssdpMac: String?,
+        isBonjourFireTV: Bool,
         explicit: Bool
     ) async -> [DiscoveredEndpoint] {
         let timeout: TimeInterval = explicit ? 2.5 : 1.8
@@ -166,10 +182,19 @@ final class DeviceDiscovery {
             }
         }
 
-        // Only probe Fire TV if this IP wasn't already identified as another TV brand AND a Fire TV port is open
-        let checkFire = openPorts.contains(8080) || openPorts.contains(5555) || openPorts.contains(60000)
+        // Only probe Fire TV if this IP wasn't already identified as another TV brand AND a Fire TV port/signal is present
+        let checkFire = openPorts.contains(8080)
+            || openPorts.contains(8009)
+            || openPorts.contains(5555)
+            || openPorts.contains(60000)
+            || isBonjourFireTV
         if found.isEmpty && checkFire {
-            if let fire = await probeFireTV(host: host, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) {
+            if let fire = await probeFireTV(
+                host: host,
+                ssdpLocations: ssdpLocations,
+                ssdpMac: ssdpMac,
+                timeoutSeconds: timeout
+            ) {
                 found.append(fire)
             }
         }
@@ -357,9 +382,14 @@ final class DeviceDiscovery {
     private static func probeFireTV(
         host: String,
         ssdpLocations: Set<String>,
+        ssdpMac: String?,
         timeoutSeconds: TimeInterval
     ) async -> DiscoveredEndpoint? {
-        if let info = await FireTVClient.probeDeviceInfo(host: host, timeoutSeconds: timeoutSeconds) {
+        if let info = await FireTVClient.probeDeviceInfo(
+            host: host,
+            ssdpLocations: ssdpLocations,
+            timeoutSeconds: timeoutSeconds
+        ) {
             return DiscoveredEndpoint(
                 name: info.name,
                 host: host,
@@ -370,50 +400,11 @@ final class DeviceDiscovery {
                 companionPort: 0,
                 airplayPort: 0,
                 servicePort: info.nativePort,
-                macAddress: nil,
+                macAddress: ssdpMac ?? info.macAddress,
                 adbAvailable: info.adbAvailable
             )
         }
-        for loc in ssdpLocations {
-            guard let url = URL(string: loc) else { continue }
-            let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForRequest = timeoutSeconds
-            let sess = URLSession(configuration: config)
-            defer { sess.invalidateAndCancel() }
-            if let (data, resp) = try? await sess.data(from: url),
-               let http = resp as? HTTPURLResponse, http.statusCode == 200 {
-                let text = String(decoding: data, as: UTF8.self)
-                if text.localizedCaseInsensitiveContains("Amazon") || text.localizedCaseInsensitiveContains("Fire TV") || text.localizedCaseInsensitiveContains("AFT") {
-                    let adbOpen = await ADBClient.probePort(host: host, port: 5555, timeoutSeconds: 0.7)
-                    let name = extractXMLTag("friendlyName", from: text) ?? "Fire TV"
-                    let model = extractXMLTag("modelName", from: text) ?? "Amazon Fire TV"
-                    let udn = extractXMLTag("UDN", from: text) ?? "firetv-\(host)"
-                    return DiscoveredEndpoint(
-                        name: name,
-                        host: host,
-                        platform: .fireTV,
-                        model: model,
-                        os: "Fire OS",
-                        deviceId: udn,
-                        companionPort: 0,
-                        airplayPort: 0,
-                        servicePort: 8080,
-                        macAddress: nil,
-                        adbAvailable: adbOpen
-                    )
-                }
-            }
-        }
         return nil
-    }
-
-    private static func extractXMLTag(_ tag: String, from xml: String) -> String? {
-        guard let startRange = xml.range(of: "<\(tag)>"),
-              let endRange = xml.range(of: "</\(tag)>", range: startRange.upperBound..<xml.endIndex) else {
-            return nil
-        }
-        let val = String(xml[startRange.upperBound..<endRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return val.isEmpty ? nil : val
     }
 
     private static func prettifyAppleTVModel(_ raw: String) -> String {
@@ -646,10 +637,10 @@ final class DeviceDiscovery {
     }
 
     /// Sends UDP SSDP M-SEARCH probes for Roku ECP, Samsung, LG webOS, and DIAL/SSDP devices.
-    private static func browseSSDPHosts(timeoutSeconds: TimeInterval) async -> (hosts: Set<String>, locationsByHost: [String: Set<String>]) {
+    private static func browseSSDPHosts(timeoutSeconds: TimeInterval) async -> (hosts: Set<String>, locationsByHost: [String: Set<String>], macByHost: [String: String]) {
         await Task.detached(priority: .utility) {
             let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-            guard fd >= 0 else { return (Set<String>(), [:]) }
+            guard fd >= 0 else { return (Set<String>(), [:], [:]) }
             defer { close(fd) }
 
             var reuse: Int32 = 1
@@ -685,6 +676,7 @@ final class DeviceDiscovery {
 
             var ips = Set<String>()
             var locs: [String: Set<String>] = [:]
+            var macs: [String: String] = [:]
             var buf = [UInt8](repeating: 0, count: 2048)
             let deadline = Date().addingTimeInterval(timeoutSeconds)
             while Date() < deadline {
@@ -703,6 +695,9 @@ final class DeviceDiscovery {
                         if !ip.hasPrefix("127.") {
                             ips.insert(ip)
                             let text = String(decoding: buf[0..<received], as: UTF8.self)
+                            if macs[ip] == nil, let mac = FireTVClient.parseSSDPWakeupMAC(from: text) {
+                                macs[ip] = mac
+                            }
                             for line in text.components(separatedBy: "\r\n") {
                                 if line.lowercased().hasPrefix("location:") {
                                     let urlStr = line.dropFirst("location:".count).trimmingCharacters(in: .whitespaces)
@@ -716,16 +711,16 @@ final class DeviceDiscovery {
                     }
                 }
             }
-            return (ips, locs)
+            return (ips, locs, macs)
         }.value
     }
 
     /// Uses Network.framework's `NWBrowser` + IPv4 endpoint resolution for Apple TV, Samsung,
     /// Fire TV, Android/Google TV, and Vizio Bonjour services, and detects iOS Local Network denials.
-    private static func browseBonjourHosts(timeoutSeconds: TimeInterval) async -> (hosts: Set<String>, policyDenied: Bool) {
+    private static func browseBonjourHosts(timeoutSeconds: TimeInterval) async -> (hosts: Set<String>, fireTVHosts: Set<String>, policyDenied: Bool) {
         await withCheckedContinuation { cont in
-            let resolver = NWBonjourResolver(timeout: timeoutSeconds) { hosts, denied in
-                cont.resume(returning: (hosts, denied))
+            let resolver = NWBonjourResolver(timeout: timeoutSeconds) { hosts, fireTVHosts, denied in
+                cont.resume(returning: (hosts, fireTVHosts, denied))
             }
             resolver.start()
         }
@@ -749,12 +744,13 @@ private final class NWBonjourResolver {
     private var resolvers: [NWConnection] = []
     private var seenEndpoints = Set<NWEndpoint>()
     private var resolvedHosts = Set<String>()
+    private var fireTVHosts = Set<String>()
     private var policyDenied = false
     private let timeout: TimeInterval
-    private let completion: (Set<String>, Bool) -> Void
+    private let completion: (Set<String>, Set<String>, Bool) -> Void
     private var finished = false
 
-    init(timeout: TimeInterval, completion: @escaping (Set<String>, Bool) -> Void) {
+    init(timeout: TimeInterval, completion: @escaping (Set<String>, Set<String>, Bool) -> Void) {
         self.timeout = timeout
         self.completion = completion
     }
@@ -782,12 +778,13 @@ private final class NWBonjourResolver {
                     }
                 }
             }
+            let isFireTVService = (type == "_amzn-wplay._tcp")
             browser.browseResultsChangedHandler = { [weak self] results, _ in
                 guard let self, !self.finished else { return }
                 for result in results {
                     if !self.seenEndpoints.contains(result.endpoint) {
                         self.seenEndpoints.insert(result.endpoint)
-                        self.resolveEndpoint(result.endpoint)
+                        self.resolveEndpoint(result.endpoint, isFireTVService: isFireTVService)
                     }
                 }
             }
@@ -800,7 +797,7 @@ private final class NWBonjourResolver {
         }
     }
 
-    private func resolveEndpoint(_ endpoint: NWEndpoint) {
+    private func resolveEndpoint(_ endpoint: NWEndpoint, isFireTVService: Bool) {
         let params = NWParameters.udp
         if let ipOptions = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
             ipOptions.version = .v4
@@ -828,6 +825,9 @@ private final class NWBonjourResolver {
                             let ip = String(cString: buf)
                             if !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
                                 self.resolvedHosts.insert(ip)
+                                if isFireTVService {
+                                    self.fireTVHosts.insert(ip)
+                                }
                             }
                         }
                     }
@@ -853,6 +853,6 @@ private final class NWBonjourResolver {
         for c in resolvers { c.cancel() }
         browsers.removeAll()
         resolvers.removeAll()
-        completion(resolvedHosts, policyDenied)
+        completion(resolvedHosts, fireTVHosts, policyDenied)
     }
 }

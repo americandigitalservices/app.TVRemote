@@ -276,6 +276,83 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertEqual(FireTVClient.escapeForADBShellInputText("star wars \"iv\""), "star%swars%s\\\"iv\\\"")
     }
 
+    func testFireTVEditionDIALParsingWakeupMACAndCommandRouting() throws {
+        // OEM Fire TV Edition (e.g. Insignia/Toshiba on Fire OS 7) whose /dd.xml omits "Amazon" and "Fire TV"
+        let insigniaDDXML = """
+        <?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device>
+          <deviceType>urn:schemas-upnp-org:device:tvdevice:1</deviceType>
+          <friendlyName>Office TV</friendlyName>
+          <manufacturer>INSIGNIA</manufacturer>
+          <modelName>NS-43F301NA22</modelName>
+          <UDN>uuid:00000000-1111-2222-3333-444444444444</UDN>
+        </device></root>
+        """
+        let parsed = try XCTUnwrap(FireTVClient.parseDIALDescriptionXML(insigniaDDXML, host: "192.168.1.43"))
+        XCTAssertEqual(parsed.id, "uuid:00000000-1111-2222-3333-444444444444")
+        XCTAssertEqual(parsed.name, "Office TV")
+        XCTAssertEqual(parsed.model, "INSIGNIA NS-43F301NA22")
+        XCTAssertFalse(parsed.isExplicitAmazon)
+
+        // Amazon-branded Fire TV Stick XML should set isExplicitAmazon = true
+        let amazonXML = """
+        <root><device><friendlyName>Den Stick</friendlyName><manufacturer>Amazon</manufacturer><modelName>AFTMM</modelName><UDN>uuid:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</UDN></device></root>
+        """
+        let parsedAmazon = try XCTUnwrap(FireTVClient.parseDIALDescriptionXML(amazonXML, host: "192.168.1.44"))
+        XCTAssertTrue(parsedAmazon.isExplicitAmazon)
+        XCTAssertEqual(parsedAmazon.model, "Amazon AFTMM")
+
+        // DIAL /apps/FireTVRemote response confirms Fire TV even when state is dormant ("stopped")
+        let dialRemoteXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="2.2.1">
+          <name>FireTVRemote</name>
+          <options allowStop="true"/>
+          <state>stopped</state>
+        </service>
+        """
+        XCTAssertTrue(FireTVClient.isFireTVRemoteDIALResponse(dialRemoteXML))
+        XCTAssertFalse(FireTVClient.isFireTVRemoteDIALResponse("<service><name>Netflix</name><state>stopped</state></service>"))
+
+        // SSDP WAKEUP header MAC extraction
+        let ssdpPacket = """
+        HTTP/1.1 200 OK\r
+        LOCATION: http://192.168.1.43:60000/dd.xml\r
+        ST: urn:dial-multiscreen-org:service:dial:1\r
+        WAKEUP: MAC=AA:BB:CC:DD:EE:03;Timeout=20\r
+        \r
+        """
+        XCTAssertEqual(FireTVClient.parseSSDPWakeupMAC(from: ssdpPacket), "aa:bb:cc:dd:ee:03")
+        XCTAssertNil(FireTVClient.parseSSDPWakeupMAC(from: "HTTP/1.1 200 OK\r\nWAKEUP: MAC=invalid;Timeout=20\r\n"))
+
+        // Native command routing (D-pad on /v1/FireTV, playback on /v1/media with /v1/FireTV fallback)
+        XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "up"), FireTVNativeRoute(path: "/v1/FireTV", action: "dpad_up", fallbackPath: nil))
+        XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "play_pause"), FireTVNativeRoute(path: "/v1/media", action: "play", fallbackPath: "/v1/FireTV"))
+        XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "turn_off")?.action, "sleep")
+        XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "turn_on")?.action, "wakeup")
+
+        // Fire TV capabilities include Wake-on-LAN when MAC is discovered
+        let fireWithMac = TVDevice(
+            id: "uuid:fire-1",
+            name: "Office Fire TV",
+            address: "192.168.1.43",
+            platform: .fireTV,
+            model: "INSIGNIA NS-43F301NA22",
+            os: "Fire OS",
+            macAddress: "aa:bb:cc:dd:ee:03"
+        )
+        XCTAssertTrue(fireWithMac.capabilities.contains(.wakeOnLAN))
+        XCTAssertTrue(fireWithMac.capabilities.contains(.extendedControls))
+        let fireNoMac = TVDevice(
+            id: "uuid:fire-2",
+            name: "Stick",
+            address: "192.168.1.44",
+            platform: .fireTV,
+            model: "Amazon AFTMM",
+            os: "Fire OS"
+        )
+        XCTAssertFalse(fireNoMac.capabilities.contains(.wakeOnLAN))
+    }
+
     // MARK: - Backwards-Compatible Credentials & Capabilities
 
     func testLegacyAppleTVCredentialsStillDecodeAndCapabilitiesAdapt() throws {
