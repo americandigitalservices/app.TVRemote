@@ -13,6 +13,9 @@ struct TVExtrasControlsView: View {
 
     private var device: TVDevice? { controller.connectedDevice }
     private var caps: TVCapabilities { controller.currentCapabilities }
+    private var isNativeFireTV: Bool {
+        device?.platform == .fireTV && device?.fireTVUseADB != true
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -87,17 +90,28 @@ struct TVExtrasControlsView: View {
                     // TV Menu, Guide, Info, Captions, Tools, Exit
                     sectionBlock("TV Functions") {
                         VStack(spacing: compact ? 6 : 8) {
-                            HStack(spacing: compact ? 6 : 8) {
-                                actionPill(title: "Menu", symbol: "gearshape", command: "settings_menu")
-                                actionPill(title: "Guide", symbol: "list.bullet.rectangle", command: "guide")
-                                actionPill(title: "Info", symbol: "info.circle", command: "info")
-                            }
-                            HStack(spacing: compact ? 6 : 8) {
-                                actionPill(title: "CC", symbol: "captions.bubble", command: "captions")
-                                if device?.platform == .samsung {
-                                    actionPill(title: "Tools", symbol: "wrench.and.screwdriver", command: "tools")
+                            if isNativeFireTV {
+                                HStack(spacing: compact ? 6 : 8) {
+                                    actionPill(title: "Settings", symbol: "gearshape", command: "settings_menu")
+                                    actionPill(title: "Guide", symbol: "list.bullet.rectangle", command: "guide")
                                 }
-                                actionPill(title: "Exit", symbol: "xmark.circle", command: "exit")
+                                HStack(spacing: compact ? 6 : 8) {
+                                    actionPill(title: "Options", symbol: "ellipsis.circle", command: "info")
+                                    actionPill(title: "Home", symbol: "house", command: "exit")
+                                }
+                            } else {
+                                HStack(spacing: compact ? 6 : 8) {
+                                    actionPill(title: "Menu", symbol: "gearshape", command: "settings_menu")
+                                    actionPill(title: "Guide", symbol: "list.bullet.rectangle", command: "guide")
+                                    actionPill(title: "Info", symbol: "info.circle", command: "info")
+                                }
+                                HStack(spacing: compact ? 6 : 8) {
+                                    actionPill(title: "CC", symbol: "captions.bubble", command: "captions")
+                                    if device?.platform == .samsung {
+                                        actionPill(title: "Tools", symbol: "wrench.and.screwdriver", command: "tools")
+                                    }
+                                    actionPill(title: "Exit", symbol: "xmark.circle", command: "exit")
+                                }
                             }
                         }
                     }
@@ -155,6 +169,14 @@ struct TVExtrasControlsView: View {
                                 }
                             }
                         }
+                    }
+                    if isNativeFireTV {
+                        Text("Inputs, Channels & CC require ADB Debugging enabled on Fire TV.")
+                            .font(.system(size: compact ? 9 : 10))
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 2)
                     }
                 }
                 .padding(.horizontal, compact ? 12 : 4)

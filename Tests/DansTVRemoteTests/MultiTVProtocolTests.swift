@@ -324,13 +324,34 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertEqual(FireTVClient.parseSSDPWakeupMAC(from: ssdpPacket), "aa:bb:cc:dd:ee:03")
         XCTAssertNil(FireTVClient.parseSSDPWakeupMAC(from: "HTTP/1.1 200 OK\r\nWAKEUP: MAC=invalid;Timeout=20\r\n"))
 
-        // Native command routing (D-pad on /v1/FireTV, playback on /v1/media with /v1/FireTV fallback)
+        // Native command routing (D-pad & EPG on /v1/FireTV, playback on /v1/media with /v1/FireTV fallback)
         XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "up"), FireTVNativeRoute(path: "/v1/FireTV", action: "dpad_up", fallbackPath: nil))
+        XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "guide"), FireTVNativeRoute(path: "/v1/FireTV", action: "epg", fallbackPath: nil))
         XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "play_pause"), FireTVNativeRoute(path: "/v1/media", action: "play", fallbackPath: "/v1/FireTV"))
+        XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "stop"), FireTVNativeRoute(path: "/v1/media", action: "pause", fallbackPath: "/v1/FireTV"))
         XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "turn_off")?.action, "sleep")
         XCTAssertEqual(FireTVClient.nativeCommandRoute(for: "turn_on")?.action, "wakeup")
 
-        // Fire TV capabilities include Wake-on-LAN when MAC is discovered
+        // Media scan payload for Rewind ("back") and Fast Forward ("forward")
+        let scanPayload = FireTVClient.makeMediaScanPayload(direction: "back", keyActionType: "keyDown")
+        XCTAssertEqual(scanPayload["direction"] as? String, "back")
+        let keyAction = try XCTUnwrap(scanPayload["keyAction"] as? [String: String])
+        XCTAssertEqual(keyAction["keyActionType"], "keyDown")
+
+        // Native /v1/FireTV/appsV2 parsing filters out uninstalled apps and retains real icons
+        let appsV2JSON = """
+        [
+          {"appId":"com.netflix.ninja","name":"Netflix","isInstalled":true,"tvIconArt":"https://example.com/netflix.png"},
+          {"appId":"com.sling","name":"Sling TV","isInstalled":false,"tvIconArt":"https://example.com/sling.png"},
+          {"appId":"com.amazon.firetv.youtube","name":"YouTube","isInstalled":true,"iconArtSmallUri":"https://example.com/yt.png"}
+        ]
+        """
+        let nativeApps = FireTVClient.parseNativeAppsJSON(Data(appsV2JSON.utf8))
+        XCTAssertEqual(nativeApps.map(\.id), ["com.netflix.ninja", "com.amazon.firetv.youtube"])
+        XCTAssertEqual(nativeApps[0].iconURL, "https://example.com/netflix.png")
+        XCTAssertEqual(nativeApps[1].iconURL, "https://example.com/yt.png")
+
+        // Fire TV capabilities: Wake-on-LAN when MAC is discovered; inputSource gated on ADB mode
         let fireWithMac = TVDevice(
             id: "uuid:fire-1",
             name: "Office Fire TV",
@@ -342,6 +363,13 @@ final class MultiTVProtocolTests: XCTestCase {
         )
         XCTAssertTrue(fireWithMac.capabilities.contains(.wakeOnLAN))
         XCTAssertTrue(fireWithMac.capabilities.contains(.extendedControls))
+        XCTAssertFalse(fireWithMac.capabilities.contains(.inputSource))
+
+        var fireADB = fireWithMac
+        fireADB.fireTVUseADB = true
+        XCTAssertTrue(fireADB.capabilities.contains(.inputSource))
+        XCTAssertTrue(fireADB.capabilities.contains(.channelControls))
+
         let fireNoMac = TVDevice(
             id: "uuid:fire-2",
             name: "Stick",

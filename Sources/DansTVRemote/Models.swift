@@ -125,7 +125,7 @@ struct TVDevice: Identifiable, Codable, Equatable {
         case .fireTV:
             var caps: TVCapabilities = fireTVUseADB
                 ? [.nowPlaying, .apps, .liveKeyboard, .inputSource, .extendedControls, .channelControls, .numberPad]
-                : [.apps, .liveKeyboard, .inputSource, .extendedControls]
+                : [.apps, .liveKeyboard, .extendedControls]
             if macAddress != nil { caps.insert(.wakeOnLAN) }
             return caps
         case .androidTV:

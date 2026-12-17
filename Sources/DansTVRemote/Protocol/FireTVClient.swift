@@ -536,21 +536,25 @@ actor FireTVClient {
         case "select": return FireTVNativeRoute(path: "/v1/FireTV", action: "select", fallbackPath: nil)
         case "menu": return FireTVNativeRoute(path: "/v1/FireTV", action: "back", fallbackPath: nil)
         case "home": return FireTVNativeRoute(path: "/v1/FireTV", action: "home", fallbackPath: nil)
-        case "home_hold": return FireTVNativeRoute(path: "/v1/FireTV", action: "menu", fallbackPath: nil)
+        case "home_hold", "info": return FireTVNativeRoute(path: "/v1/FireTV", action: "menu", fallbackPath: nil)
+        case "guide": return FireTVNativeRoute(path: "/v1/FireTV", action: "epg", fallbackPath: nil)
         case "play_pause", "play": return FireTVNativeRoute(path: "/v1/media", action: "play", fallbackPath: "/v1/FireTV")
-        case "pause": return FireTVNativeRoute(path: "/v1/media", action: "pause", fallbackPath: "/v1/FireTV")
-        case "skip_backward": return FireTVNativeRoute(path: "/v1/FireTV", action: "rewind", fallbackPath: "/v1/media")
-        case "skip_forward": return FireTVNativeRoute(path: "/v1/FireTV", action: "fast_forward", fallbackPath: "/v1/media")
+        case "pause", "stop": return FireTVNativeRoute(path: "/v1/media", action: "pause", fallbackPath: "/v1/FireTV")
         case "volume_up": return FireTVNativeRoute(path: "/v1/FireTV", action: "volume_up", fallbackPath: nil)
         case "volume_down": return FireTVNativeRoute(path: "/v1/FireTV", action: "volume_down", fallbackPath: nil)
         case "mute": return FireTVNativeRoute(path: "/v1/FireTV", action: "mute", fallbackPath: nil)
         case "turn_off": return FireTVNativeRoute(path: "/v1/FireTV", action: "sleep", fallbackPath: nil)
         case "turn_on": return FireTVNativeRoute(path: "/v1/FireTV", action: "wakeup", fallbackPath: nil)
-        case "input_source": return FireTVNativeRoute(path: "/v1/FireTV", action: "input", fallbackPath: nil)
-        case "settings_menu", "info": return FireTVNativeRoute(path: "/v1/FireTV", action: "menu", fallbackPath: nil)
         case "exit": return FireTVNativeRoute(path: "/v1/FireTV", action: "home", fallbackPath: nil)
         default: return nil
         }
+    }
+
+    static func makeMediaScanPayload(direction: String, keyActionType: String) -> [String: Any] {
+        [
+            "direction": direction,
+            "keyAction": ["keyActionType": keyActionType]
+        ]
     }
 
     static func mapCommandToADBKeycode(_ command: String) -> Int? {
@@ -612,6 +616,20 @@ actor FireTVClient {
         guard let token = clientToken, !token.isEmpty else {
             throw FireTVError.notPaired
         }
+
+        // Open Fire TV Settings app directly on native Lightning API
+        if command == "settings_menu" {
+            try await launchApp(packageName: "com.amazon.tv.settings.v2")
+            return
+        }
+
+        // Rewind & Fast Forward use /v1/media?action=scan with keyDown/keyUp JSON body
+        if command == "skip_backward" || command == "skip_forward" {
+            let direction = command == "skip_forward" ? "forward" : "back"
+            try await sendMediaScan(direction: direction, token: token)
+            return
+        }
+
         guard let route = Self.nativeCommandRoute(for: command),
               let url = URL(string: "https://\(host):\(nativePort)\(route.path)?action=\(route.action)") else {
             return
@@ -640,6 +658,26 @@ actor FireTVClient {
         }
     }
 
+    private func sendMediaScan(direction: String, token: String) async throws {
+        guard let url = URL(string: "https://\(host):\(nativePort)/v1/media?action=scan") else { return }
+        for phase in ["keyDown", "keyUp"] {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue(Self.fireTVApiKey, forHTTPHeaderField: "X-Api-Key")
+            req.setValue(Self.fireTVUserAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue(token, forHTTPHeaderField: "X-Client-Token")
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: Self.makeMediaScanPayload(direction: direction, keyActionType: phase))
+            let (_, resp) = try await performNativeRequestWithWakeRetry(req)
+            if let http = resp as? HTTPURLResponse, http.statusCode == 401 || http.statusCode == 403 {
+                throw FireTVError.notPaired
+            }
+            if phase == "keyDown" {
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+        }
+    }
+
     func sendText(_ text: String) async throws {
         if useADB, let adb = adbClient {
             let escaped = Self.escapeForADBShellInputText(text)
@@ -650,17 +688,25 @@ actor FireTVClient {
         guard let token = clientToken, !token.isEmpty else {
             throw FireTVError.notPaired
         }
-        guard let url = URL(string: "https://\(host):\(nativePort)/v1/FireTV/text") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue(Self.fireTVApiKey, forHTTPHeaderField: "X-Api-Key")
-        req.setValue(Self.fireTVUserAgent, forHTTPHeaderField: "User-Agent")
-        req.setValue(token, forHTTPHeaderField: "X-Client-Token")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": text])
-        let (_, resp) = try await performNativeRequestWithWakeRetry(req)
-        if let http = resp as? HTTPURLResponse, http.statusCode == 401 || http.statusCode == 403 {
-            throw FireTVError.notPaired
+        let body = try JSONSerialization.data(withJSONObject: ["text": text])
+        for path in ["/v1/FireTV/text", "/v1/FireTV/keyboard"] {
+            guard let url = URL(string: "https://\(host):\(nativePort)\(path)") else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue(Self.fireTVApiKey, forHTTPHeaderField: "X-Api-Key")
+            req.setValue(Self.fireTVUserAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue(token, forHTTPHeaderField: "X-Client-Token")
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+            let (_, resp) = try await performNativeRequestWithWakeRetry(req)
+            if let http = resp as? HTTPURLResponse {
+                if http.statusCode == 401 || http.statusCode == 403 {
+                    throw FireTVError.notPaired
+                }
+                if (200...299).contains(http.statusCode) {
+                    return
+                }
+            }
         }
     }
 
@@ -704,7 +750,50 @@ actor FireTVClient {
             let parsed = Self.parseInstalledPackages(out)
             if !parsed.isEmpty { return parsed }
         }
+        if let token = clientToken, !token.isEmpty {
+            for path in ["/v1/FireTV/appsV2", "/v1/FireTV/apps"] {
+                guard let url = URL(string: "https://\(host):\(nativePort)\(path)") else { continue }
+                var req = URLRequest(url: url)
+                req.httpMethod = "GET"
+                req.setValue(Self.fireTVApiKey, forHTTPHeaderField: "X-Api-Key")
+                req.setValue(Self.fireTVUserAgent, forHTTPHeaderField: "User-Agent")
+                req.setValue(token, forHTTPHeaderField: "X-Client-Token")
+                if let (data, resp) = try? await performNativeRequestWithWakeRetry(req),
+                   let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                    let parsed = Self.parseNativeAppsJSON(data)
+                    if !parsed.isEmpty { return parsed }
+                }
+            }
+        }
         return Self.curatedFireTVApps
+    }
+
+    static func parseNativeAppsJSON(_ data: Data) -> [TVApp] {
+        guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+        var apps: [TVApp] = []
+        var seen = Set<String>()
+        for entry in list {
+            if let installed = entry["isInstalled"] as? Bool, !installed {
+                continue
+            }
+            guard let appId = (entry["appId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !appId.isEmpty, !seen.contains(appId) else {
+                continue
+            }
+            seen.insert(appId)
+            let rawName = (entry["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName = (rawName?.isEmpty == false ? rawName! : nil)
+                ?? knownPackageNames[appId]
+                ?? prettifyPackageName(appId)
+            let iconURL = (entry["tvIconArt"] as? String)
+                ?? (entry["iconArtSmallUri"] as? String)
+                ?? (entry["iconArtLargeUri"] as? String)
+            let cleanIcon = (iconURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? iconURL : nil
+            apps.append(TVApp(id: appId, name: displayName, iconURL: cleanIcon))
+        }
+        return apps
     }
 
     func launchApp(packageName: String) async throws {
