@@ -28,7 +28,7 @@ final class DeviceDiscovery {
         let localNetworkDenied: Bool
     }
 
-    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555]
+    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555, 55000]
     private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008]
 
     static func scan(
@@ -145,16 +145,16 @@ final class DeviceDiscovery {
     ) async -> [DiscoveredEndpoint] {
         let timeout: TimeInterval = explicit ? 2.5 : 1.8
         let checkApple = openPorts.contains(7000)
-        let checkSamsung = openPorts.contains(8001)
+        let checkSamsung = openPorts.contains(8001) || verifiedOpenPorts.contains(55000)
         let checkRoku = openPorts.contains(8060)
-        // Only check LG via ports 3001/3000 when those ports were genuinely confirmed open (never synthetic fallback)
-        let checkLG = verifiedOpenPorts.contains(3001) || verifiedOpenPorts.contains(3000) || !ssdpLocations.isEmpty
+        // Only check LG via webOS ports 3001/3000, NetCast plain HTTP :8080, or SSDP XML
+        let checkLG = verifiedOpenPorts.contains(3001) || verifiedOpenPorts.contains(3000) || verifiedOpenPorts.contains(8080) || !ssdpLocations.isEmpty
         let checkVizio = openPorts.contains(7345) || openPorts.contains(9000)
         let checkSony = openPorts.contains(80)
         let checkAndroid = openPorts.contains(6466)
 
         async let appleTask: DiscoveredEndpoint? = checkApple ? probeAppleTV(host: host, timeoutSeconds: timeout) : nil
-        async let samsungTask: DiscoveredEndpoint? = checkSamsung ? probeSamsung(host: host, timeoutSeconds: timeout) : nil
+        async let samsungTask: DiscoveredEndpoint? = checkSamsung ? probeSamsung(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
         async let rokuTask: DiscoveredEndpoint? = checkRoku ? probeRoku(host: host, timeoutSeconds: timeout) : nil
         async let lgTask: DiscoveredEndpoint? = checkLG ? probeLG(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
         async let vizioTask: DiscoveredEndpoint? = checkVizio ? probeVizio(host: host, timeoutSeconds: timeout) : nil
@@ -230,23 +230,57 @@ final class DeviceDiscovery {
         )
     }
 
-    private static func probeSamsung(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
-        guard let info = await SamsungTVClient.probeDeviceInfo(host: host, port: 8001, timeoutSeconds: timeoutSeconds) else {
-            return nil
+    private static func probeSamsung(
+        host: String,
+        verifiedOpenPorts: Set<UInt16>,
+        ssdpLocations: Set<String>,
+        timeoutSeconds: TimeInterval
+    ) async -> DiscoveredEndpoint? {
+        if let info = await SamsungTVClient.probeDeviceInfo(host: host, port: 8001, timeoutSeconds: timeoutSeconds) {
+            return DiscoveredEndpoint(
+                name: info.name,
+                host: host,
+                platform: .samsung,
+                model: info.modelName,
+                os: info.os,
+                deviceId: info.id,
+                companionPort: 0,
+                airplayPort: 0,
+                servicePort: info.isLegacyEncrypted ? 8000 : (info.tokenAuthSupport ? 8002 : 8001),
+                macAddress: info.wifiMac,
+                adbAvailable: false
+            )
         }
-        return DiscoveredEndpoint(
-            name: info.name,
-            host: host,
-            platform: .samsung,
-            model: info.modelName,
-            os: info.os,
-            deviceId: info.id,
-            companionPort: 0,
-            airplayPort: 0,
-            servicePort: info.isLegacyEncrypted ? 8000 : (info.tokenAuthSupport ? 8002 : 8001),
-            macAddress: info.wifiMac,
-            adbAvailable: false
-        )
+        // Fallback: 2011–2013 legacy Samsung D/E/F-series (TCP :55000 + Samsung SSDP XML)
+        if verifiedOpenPorts.contains(55000) {
+            for loc in ssdpLocations {
+                guard let url = URL(string: loc) else { continue }
+                let config = URLSessionConfiguration.ephemeral
+                config.timeoutIntervalForRequest = timeoutSeconds
+                let sess = URLSession(configuration: config)
+                defer { sess.invalidateAndCancel() }
+                if let (data, resp) = try? await sess.data(from: url),
+                   let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                    let text = String(decoding: data, as: UTF8.self)
+                    if let info = SamsungLegacyClient.parseLegacySSDPXML(text, host: host) {
+                        return DiscoveredEndpoint(
+                            name: info.name,
+                            host: host,
+                            platform: .samsung,
+                            model: info.modelName,
+                            os: info.os,
+                            deviceId: info.id,
+                            companionPort: 0,
+                            airplayPort: 0,
+                            servicePort: 55000,
+                            macAddress: info.wifiMac,
+                            adbAvailable: false
+                        )
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     private static func probeRoku(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
@@ -274,6 +308,8 @@ final class DeviceDiscovery {
         ssdpLocations: Set<String>,
         timeoutSeconds: TimeInterval
     ) async -> DiscoveredEndpoint? {
+        // Check SSDP description XML for both LG webOS and legacy LG NetCast (2012–2014, HTTP :8080)
+        var netCastSSDPInfo: LGDeviceInfo?
         for loc in ssdpLocations {
             guard let url = URL(string: loc) else { continue }
             let config = URLSessionConfiguration.ephemeral
@@ -284,23 +320,28 @@ final class DeviceDiscovery {
                let http = resp as? HTTPURLResponse, http.statusCode == 200 {
                 let text = String(decoding: data, as: UTF8.self)
                 if let info = LGTVClient.parseSSDPDescriptionXML(text, host: host) {
-                    return DiscoveredEndpoint(
-                        name: info.name,
-                        host: host,
-                        platform: .lg,
-                        model: info.modelName,
-                        os: info.os,
-                        deviceId: info.id,
-                        companionPort: 0,
-                        airplayPort: 0,
-                        servicePort: verifiedOpenPorts.contains(3001) ? 3001 : (verifiedOpenPorts.contains(3000) ? 3000 : info.port),
-                        macAddress: info.macAddress,
-                        adbAvailable: false
-                    )
+                    if verifiedOpenPorts.contains(3001) || verifiedOpenPorts.contains(3000) || text.localizedCaseInsensitiveContains("webOS") {
+                        return DiscoveredEndpoint(
+                            name: info.name,
+                            host: host,
+                            platform: .lg,
+                            model: info.modelName,
+                            os: info.os,
+                            deviceId: info.id,
+                            companionPort: 0,
+                            airplayPort: 0,
+                            servicePort: verifiedOpenPorts.contains(3001) ? 3001 : (verifiedOpenPorts.contains(3000) ? 3000 : info.port),
+                            macAddress: info.macAddress,
+                            adbAvailable: false
+                        )
+                    }
+                }
+                if netCastSSDPInfo == nil, let nc = LGNetCastClient.parseSSDPDescriptionXML(text, host: host) {
+                    netCastSSDPInfo = nc
                 }
             }
         }
-        // Only classify by port if 3001 or 3000 was genuinely open AND completes an actual WebSocket handshake
+        // Only classify webOS by port if 3001 or 3000 was genuinely open AND completes an actual WebSocket handshake
         let candidatePorts: [UInt16] = [3001, 3000].filter { verifiedOpenPorts.contains($0) }
         for port in candidatePorts {
             if await LGTVClient.probeWebOSHandshake(host: host, port: port, timeoutSeconds: min(1.0, timeoutSeconds)) {
@@ -318,6 +359,24 @@ final class DeviceDiscovery {
                     adbAvailable: false
                 )
             }
+        }
+        // Legacy LG NetCast (2012–2014): plain HTTP :8080 ROAP/UDAP
+        if verifiedOpenPorts.contains(8080),
+           let ncHTTP = await LGNetCastClient.probeHTTP(host: host, port: 8080, timeoutSeconds: min(1.0, timeoutSeconds)) {
+            let best = netCastSSDPInfo ?? ncHTTP
+            return DiscoveredEndpoint(
+                name: best.name,
+                host: host,
+                platform: .lg,
+                model: best.modelName,
+                os: "NetCast",
+                deviceId: best.id,
+                companionPort: 0,
+                airplayPort: 0,
+                servicePort: 8080,
+                macAddress: best.macAddress,
+                adbAvailable: false
+            )
         }
         return nil
     }

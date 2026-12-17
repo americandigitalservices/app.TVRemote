@@ -630,4 +630,52 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertTrue(soap.contains("<IRCCCode>\(code)</IRCCCode>"))
         XCTAssertTrue(soap.contains("urn:schemas-sony-com:service:IRCC:1"))
     }
+
+    // MARK: - Samsung Legacy D/E/F (:55000) & LG NetCast (:8080)
+
+    func testSamsungLegacy55000PacketsAndSSDP() throws {
+        let auth = SamsungLegacyClient.buildAuthPacket(
+            localIP: "192.168.1.20",
+            uniqueId: "AA:BB:CC:DD:EE:09",
+            remoteName: "Dan's TV Remote"
+        )
+        XCTAssertEqual(auth.first, 0x00)
+        XCTAssertTrue(auth.contains(Data("iphone.iapp.samsung".utf8)))
+
+        let keyPkt = SamsungLegacyClient.buildKeyPacket(key: "KEY_VOLUP")
+        XCTAssertEqual(keyPkt.first, 0x00)
+        XCTAssertTrue(keyPkt.contains(Data("KEY_VOLUP".utf8).base64EncodedData()))
+
+        // Build synthetic grant/deny replies
+        let app = Data("iapp.samsung".utf8)
+        var granted = Data([0x00, UInt8(app.count), 0x00]) + app + Data([0x04, 0x00, 0x64, 0x00, 0x01, 0x00])
+        XCTAssertEqual(SamsungLegacyClient.parseAuthResponse(granted), .granted)
+        granted[granted.count - 2] = 0x00
+        XCTAssertEqual(SamsungLegacyClient.parseAuthResponse(granted), .denied)
+
+        let ssdpXML = "<root><device><friendlyName>Guest Samsung</friendlyName><manufacturer>Samsung Electronics</manufacturer><modelName>UN46ES6100</modelName><UDN>uuid:1234</UDN></device></root>"
+        let info = try XCTUnwrap(SamsungLegacyClient.parseLegacySSDPXML(ssdpXML, host: "192.168.1.71"))
+        XCTAssertEqual(info.name, "Guest Samsung")
+        XCTAssertEqual(info.modelName, "UN46ES6100")
+        XCTAssertEqual(info.os, "Orsay (Legacy)")
+    }
+
+    func testLGNetCastROAPAndUDAPPayloads() throws {
+        let ssdpXML = "<root><device><friendlyName>Bedroom LG</friendlyName><manufacturer>LG Electronics</manufacturer><modelName>47LM6700</modelName><UDN>uuid:lg-nc-1</UDN></device></root>"
+        let info = try XCTUnwrap(LGNetCastClient.parseSSDPDescriptionXML(ssdpXML, host: "192.168.1.72"))
+        XCTAssertEqual(info.os, "NetCast")
+        XCTAssertEqual(info.port, 8080)
+        XCTAssertEqual(info.name, "Bedroom LG")
+
+        // webOS SSDP should NOT match NetCast parser
+        let webOSXML = "<root><device><friendlyName>LG webOS TV</friendlyName><manufacturer>LG Electronics</manufacturer><modelName>OLED55C3</modelName></device></root>"
+        XCTAssertNil(LGNetCastClient.parseSSDPDescriptionXML(webOSXML, host: "192.168.1.73"))
+
+        XCTAssertTrue(LGNetCastClient.buildAuthKeyRequestXML(udap: false).contains("<type>AuthKeyReq</type>"))
+        XCTAssertTrue(LGNetCastClient.buildAuthSessionRequestXML(pin: "123456", udap: false).contains("<value>123456</value>"))
+        XCTAssertEqual(LGNetCastClient.parseSessionID(from: "<envelope><session>987654321</session></envelope>"), "987654321")
+        XCTAssertEqual(LGNetCastClient.mapCommandToKeyCode("volume_up"), 24)
+        XCTAssertEqual(LGNetCastClient.mapCommandToKeyCode("input_source"), 47)
+        XCTAssertTrue(LGNetCastClient.buildKeyCommandXML(code: 24, sessionId: "99", udap: false).contains("<session>99</session>"))
+    }
 }

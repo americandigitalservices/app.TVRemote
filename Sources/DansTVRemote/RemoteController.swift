@@ -38,6 +38,7 @@ enum PairingTarget: Equatable {
     case fireTVPin
     case fireTVADB
     case lgAccept
+    case lgNetCastPin
     case androidTVPin
     case androidTVADB
     case vizioPin
@@ -45,7 +46,7 @@ enum PairingTarget: Equatable {
 
     var requiresPinInput: Bool {
         switch self {
-        case .companion, .airplay, .samsungPin, .fireTVPin, .androidTVPin, .vizioPin, .sonyPin: return true
+        case .companion, .airplay, .samsungPin, .fireTVPin, .lgNetCastPin, .androidTVPin, .vizioPin, .sonyPin: return true
         case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB: return false
         }
     }
@@ -53,6 +54,7 @@ enum PairingTarget: Equatable {
     var pinPlaceholder: String {
         switch self {
         case .androidTVPin: return "A1B2C3"
+        case .lgNetCastPin: return "000000"
         case .sonyPin: return "0000"
         default: return "0000"
         }
@@ -60,7 +62,7 @@ enum PairingTarget: Equatable {
 
     var minPinLength: Int {
         switch self {
-        case .androidTVPin: return 6
+        case .androidTVPin, .lgNetCastPin: return 6
         default: return 4
         }
     }
@@ -71,7 +73,7 @@ enum PairingTarget: Equatable {
         case .airplay: return "airplayvideo"
         case .samsungAllow, .samsungPin: return "tv.fill"
         case .fireTVPin, .fireTVADB: return "flame.fill"
-        case .lgAccept: return "sparkles.tv.fill"
+        case .lgAccept, .lgNetCastPin: return "sparkles.tv.fill"
         case .androidTVPin, .androidTVADB: return "display"
         case .vizioPin: return "tv.and.mediabox.fill"
         case .sonyPin: return "tv.inset.filled"
@@ -87,6 +89,7 @@ enum PairingTarget: Equatable {
         case .fireTVPin: return "Pair Amazon Fire TV"
         case .fireTVADB: return "Authorize Fire TV (ADB)"
         case .lgAccept: return "Accept on LG webOS TV"
+        case .lgNetCastPin: return "Pair LG NetCast TV (PIN)"
         case .androidTVPin: return "Pair Android / Google TV"
         case .androidTVADB: return "Authorize Google TV (ADB)"
         case .vizioPin: return "Pair Vizio SmartCast TV"
@@ -110,6 +113,8 @@ enum PairingTarget: Equatable {
             return "Check \"Always allow from this computer\" and select OK on your Fire TV screen."
         case .lgAccept:
             return "Use your LG Magic Remote to click \"Yes\" / \"Accept\" on the TV prompt. Your client key will be saved."
+        case .lgNetCastPin:
+            return "Enter the 6-digit pairing key displayed on your LG NetCast TV screen."
         case .androidTVPin:
             return "Enter the 6-character hex code (0–9, A–F) shown on your Android / Google TV."
         case .androidTVADB:
@@ -166,9 +171,11 @@ final class RemoteController: ObservableObject {
     private var airplayClient: AirPlayMRPClient?
     private var samsungClient: SamsungTVClient?
     private var samsungEncryptedClient: SamsungEncryptedClient?
+    private var samsungLegacyClient: SamsungLegacyClient?
     private var rokuClient: RokuTVClient?
     private var fireTVClient: FireTVClient?
     private var lgClient: LGTVClient?
+    private var lgNetCastClient: LGNetCastClient?
     private var androidTVClient: AndroidTVClient?
     private var vizioClient: VizioTVClient?
     private var sonyClient: SonyBraviaClient?
@@ -178,8 +185,10 @@ final class RemoteController: ObservableObject {
     private var pairingAirPlayClient: AirPlayMRPClient?
     private var pairingSamsungClient: SamsungTVClient?
     private var pairingSamsungEncryptedClient: SamsungEncryptedClient?
+    private var pairingSamsungLegacyClient: SamsungLegacyClient?
     private var pairingFireTVClient: FireTVClient?
     private var pairingLGClient: LGTVClient?
+    private var pairingLGNetCastClient: LGNetCastClient?
     private var pairingAndroidTVClient: AndroidTVClient?
     private var pairingVizioClient: VizioTVClient?
     private var pairingSonyClient: SonyBraviaClient?
@@ -258,16 +267,20 @@ final class RemoteController: ObservableObject {
         let ap = airplayClient
         let sam = samsungClient
         let samEnc = samsungEncryptedClient
+        let samLeg = samsungLegacyClient
         let fire = fireTVClient
         let lg = lgClient
+        let lgNC = lgNetCastClient
         let andr = androidTVClient
         companionClient = nil
         airplayClient = nil
         samsungClient = nil
         samsungEncryptedClient = nil
+        samsungLegacyClient = nil
         rokuClient = nil
         fireTVClient = nil
         lgClient = nil
+        lgNetCastClient = nil
         androidTVClient = nil
         vizioClient = nil
         sonyClient = nil
@@ -275,9 +288,12 @@ final class RemoteController: ObservableObject {
             await comp?.disconnect()
             await ap?.disconnect()
             await sam?.disconnect()
+            await samEnc?.closePinPage()
             await samEnc?.disconnect()
+            await samLeg?.disconnect()
             await fire?.disconnect()
             await lg?.disconnect()
+            await lgNC?.disconnect()
             await andr?.disconnect()
         }
     }
@@ -558,7 +574,7 @@ final class RemoteController: ObservableObject {
             case .fireTV:
                 resolvedTarget = device.fireTVUseADB ? .fireTVADB : .fireTVPin
             case .lg:
-                resolvedTarget = .lgAccept
+                resolvedTarget = device.servicePort == 8080 ? .lgNetCastPin : .lgAccept
             case .androidTV:
                 resolvedTarget = device.fireTVUseADB ? .androidTVADB : .androidTVPin
             case .vizio:
@@ -583,7 +599,11 @@ final class RemoteController: ObservableObject {
                 try await client.startPairing()
                 pairingAirPlayClient = client
             case .samsungAllow:
-                await pairSamsungInteractive(device: device)
+                if device.servicePort == 55000 {
+                    await pairSamsungLegacyInteractive(device: device)
+                } else {
+                    await pairSamsungInteractive(device: device)
+                }
             case .samsungPin:
                 let client = SamsungEncryptedClient(host: device.address)
                 try await client.startPairing()
@@ -596,6 +616,10 @@ final class RemoteController: ObservableObject {
                 await pairFireTVADBInteractive(device: device)
             case .lgAccept:
                 await pairLGInteractive(device: device)
+            case .lgNetCastPin:
+                let client = LGNetCastClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 8080)
+                try await client.startPairing()
+                pairingLGNetCastClient = client
             case .androidTVPin:
                 let client = AndroidTVClient(host: device.address, remotePort: device.servicePort > 0 ? device.servicePort : 6466)
                 try await client.startPairing()
@@ -612,6 +636,33 @@ final class RemoteController: ObservableObject {
                 pairingSonyClient = client
             }
         } catch {
+            errorMessage = error.localizedDescription
+            isPairingInProgress = false
+            pairingDevice = nil
+        }
+    }
+
+    private func pairSamsungLegacyInteractive(device: TVDevice) async {
+        let client = SamsungLegacyClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 55000)
+        pairingSamsungLegacyClient = client
+        do {
+            try await client.connect(timeoutSeconds: 25.0)
+            guard pairingSamsungLegacyClient != nil else {
+                await client.disconnect()
+                return
+            }
+            pairingSamsungLegacyClient = nil
+            var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+            stored.platform = .samsung
+            stored.samsungToken = "legacy55000"
+            if let mac = device.macAddress { stored.samsungMac = mac }
+            store.setCredentials(stored, for: device.id)
+
+            isPairingInProgress = false
+            pairingDevice = nil
+            await finalizeSamsungLegacyConnection(client: client, device: device)
+        } catch {
+            pairingSamsungLegacyClient = nil
             errorMessage = error.localizedDescription
             isPairingInProgress = false
             pairingDevice = nil
@@ -848,6 +899,22 @@ final class RemoteController: ObservableObject {
                 statusMessage = "Paired with \(device.name)"
                 await connect(device: device)
 
+            case .lgNetCastPin:
+                guard let client = pairingLGNetCastClient else { return }
+                let key = try await client.finishPairing(pin: pin)
+                pairingLGNetCastClient = nil
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .lg
+                stored.lgClientKey = key
+                if let mac = device.macAddress { stored.lgMac = mac }
+                store.setCredentials(stored, for: device.id)
+                refreshDeviceFlags()
+
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                await finalizeLGNetCastConnection(client: client, device: device)
+
             case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB:
                 break
             }
@@ -861,15 +928,19 @@ final class RemoteController: ObservableObject {
         let ap = pairingAirPlayClient
         let sam = pairingSamsungClient
         let samEnc = pairingSamsungEncryptedClient
+        let samLeg = pairingSamsungLegacyClient
         let fire = pairingFireTVClient
         let lg = pairingLGClient
+        let lgNC = pairingLGNetCastClient
         let andr = pairingAndroidTVClient
         pairingCompanionClient = nil
         pairingAirPlayClient = nil
         pairingSamsungClient = nil
         pairingSamsungEncryptedClient = nil
+        pairingSamsungLegacyClient = nil
         pairingFireTVClient = nil
         pairingLGClient = nil
+        pairingLGNetCastClient = nil
         pairingAndroidTVClient = nil
         pairingVizioClient = nil
         pairingSonyClient = nil
@@ -879,8 +950,10 @@ final class RemoteController: ObservableObject {
             await sam?.disconnect()
             await samEnc?.closePinPage()
             await samEnc?.disconnect()
+            await samLeg?.disconnect()
             await fire?.disconnect()
             await lg?.disconnect()
+            await lgNC?.disconnect()
             await andr?.disconnect()
         }
         isPairingInProgress = false
@@ -999,6 +1072,24 @@ final class RemoteController: ObservableObject {
 
     private func connectSamsung(device: TVDevice) async {
         let stored = store.credentials(for: device.id)
+        if device.servicePort == 55000 {
+            guard stored?.samsungToken != nil else {
+                await startPairing(device: device, target: .samsungAllow)
+                return
+            }
+            await disconnect()
+            isConnecting = true
+            defer { isConnecting = false }
+            statusMessage = "Connecting to \(device.name)..."
+            let client = SamsungLegacyClient(host: device.address, port: 55000)
+            do {
+                try await client.connect(timeoutSeconds: 15.0)
+                await finalizeSamsungLegacyConnection(client: client, device: device)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            return
+        }
         let isLegacyHJ = device.servicePort == 8000 || SamsungEncryptedClient.isEncryptedToken(stored?.samsungToken)
         if isLegacyHJ {
             guard let token = stored?.samsungToken,
@@ -1047,6 +1138,16 @@ final class RemoteController: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func finalizeSamsungLegacyConnection(client: SamsungLegacyClient, device: TVDevice) async {
+        await disconnect()
+        self.samsungLegacyClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+        Task { await fetchApps() }
     }
 
     private func finalizeSamsungEncryptedConnection(client: SamsungEncryptedClient, device: TVDevice) async {
@@ -1162,6 +1263,24 @@ final class RemoteController: ObservableObject {
 
     private func connectLG(device: TVDevice) async {
         let stored = store.credentials(for: device.id)
+        if device.servicePort == 8080 {
+            guard let key = stored?.lgClientKey else {
+                await startPairing(device: device, target: .lgNetCastPin)
+                return
+            }
+            await disconnect()
+            isConnecting = true
+            defer { isConnecting = false }
+            statusMessage = "Connecting to \(device.name)..."
+            let client = LGNetCastClient(host: device.address, port: 8080)
+            do {
+                try await client.connect(pairingKey: key)
+                await finalizeLGNetCastConnection(client: client, device: device)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            return
+        }
         guard let key = stored?.lgClientKey else {
             await startPairing(device: device, target: .lgAccept)
             return
@@ -1184,6 +1303,15 @@ final class RemoteController: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func finalizeLGNetCastConnection(client: LGNetCastClient, device: TVDevice) async {
+        await disconnect()
+        self.lgNetCastClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
     }
 
     private func finalizeLGConnection(client: LGTVClient, device: TVDevice) async {
@@ -1411,16 +1539,20 @@ final class RemoteController: ObservableObject {
         await airplayClient?.disconnect()
         await samsungClient?.disconnect()
         await samsungEncryptedClient?.disconnect()
+        await samsungLegacyClient?.disconnect()
         await fireTVClient?.disconnect()
         await lgClient?.disconnect()
+        await lgNetCastClient?.disconnect()
         await androidTVClient?.disconnect()
         companionClient = nil
         airplayClient = nil
         samsungClient = nil
         samsungEncryptedClient = nil
+        samsungLegacyClient = nil
         rokuClient = nil
         fireTVClient = nil
         lgClient = nil
+        lgNetCastClient = nil
         androidTVClient = nil
         vizioClient = nil
         sonyClient = nil
@@ -1805,6 +1937,16 @@ final class RemoteController: ObservableObject {
                 }
             }
             Task {
+                if device.servicePort == 55000 || samsungLegacyClient != nil {
+                    guard let samLeg = samsungLegacyClient else { return }
+                    do {
+                        try await samLeg.sendCommand(action)
+                        if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                    } catch {
+                        errorMessage = "Samsung command failed: \(error.localizedDescription)"
+                    }
+                    return
+                }
                 if device.servicePort == 8000 || samsungEncryptedClient != nil {
                     guard let samEnc = await ensureSamsungEncryptedConnected() else {
                         if action != "turn_on" {
@@ -1889,6 +2031,16 @@ final class RemoteController: ObservableObject {
                 return
             }
             Task {
+                if device.servicePort == 8080 || lgNetCastClient != nil {
+                    guard let lgNC = lgNetCastClient else { return }
+                    do {
+                        try await lgNC.sendCommand(action)
+                        if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                    } catch {
+                        errorMessage = "LG NetCast command failed: \(error.localizedDescription)"
+                    }
+                    return
+                }
                 guard let lg = lgClient else { return }
                 do {
                     try await lg.sendCommand(action)
