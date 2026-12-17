@@ -42,7 +42,7 @@
 | **Samsung Smart TV** *(2014–2015 H/J)* | Encrypted SmartView (`:8080` / `:8000`) | 4-Digit PIN (SPC) | — | Curated + Launch | Full (HDMI, Ch, Num, Color) | Yes |
 | **LG webOS** | SSAP WebSocket (`:3000` / `:3001`) | On-TV Allow | Active App | Full + TV Icons | Full (Inputs, Ch, Num, Color) | Yes |
 | **Roku** | ECP HTTP (`:8060`) | None (Instant) | Active App | Full + TV Icons | Full (HDMI, Ch, Playback) | — |
-| **Amazon Fire TV** | Native Wake/Remote + Optional ADB | PIN / ADB Auth | ADB Mode | Full (ADB) | Inputs, Channels, Guide | — |
+| **Amazon Fire TV** *(Sticks, Cubes & Fire TV Edition — Insignia, Toshiba, Omni)* | Native Lightning HTTPS (`:8080`) + DIAL Wake (`:8009`) + Optional ADB | 4-Digit PIN / ADB Auth | ADB Mode | Full + Live TV Icons | Guide, Options, Playback *(+ Inputs/Ch/CC via ADB)* | Yes (SSDP MAC) |
 | **Google TV / Android TV** | Android TV Remote v2 TLS + Optional ADB | 6-Char Hex PIN | ADB Mode | Full | Full (Inputs, Ch, Num, Color) | — |
 | **Vizio SmartCast** | Local REST HTTPS (`:7345`) | 4-Digit PIN | — | Curated + Launch | Full (Inputs, Ch, Num, CC) | — |
 | **Sony Bravia** | IRCC SOAP + REST (`:80`) | Pre-Shared Key (PSK) | — | Full + Icons | Full (HDMI, Ch, Num, Color) | Yes |
@@ -58,7 +58,7 @@
 
 ### Media, Apps & Input
 * **Live Now Playing:** Shows current app, artwork, title/artist, playback state, and an interactive scrub bar (with strict FIFO MRP handling on Apple TV so suspended background apps never hijack Now Playing on reload).
-* **Visual App Launcher:** Installed app grid with official artwork (from the TV directly or Apple's iTunes Lookup API), custom cross-platform icons for built-in tvOS system apps (*Computers*, *Search*, *Settings*, *App Store*, *Sing*), live search filtering, and drag-to-reorder.
+* **Visual App Launcher:** Installed app grid with official artwork (fetched directly from LG, Roku, Sony, and Fire TV `appsV2` or Apple's iTunes Lookup API), custom cross-platform icons for built-in tvOS system apps (*Computers*, *Search*, *Settings*, *App Store*, *Sing*), live search filtering, and drag-to-reorder.
 * **Extended TV Controls:** Dedicated controls for non-Apple TVs — HDMI 1–4 & Source switching, Menu/Guide/Info/CC/Tools/Exit, Channel ± / Prev CH, dedicated media transport keys, Color A/B/C/D buttons, and a full 0–9 Number Pad.
 * **Live Keyboard:** Stream text straight into TV search bars with incremental typing, backspace, and automatic TV keyboard-focus detection.
 * **Offline Demo TV Mode:** Try the full remote, Now Playing scrubbing, Extended TV Controls, and App Grid from **Select TV → Try Demo TV** without any TV on your network.
@@ -66,7 +66,7 @@
 ### Multi-Layer Local Discovery
 Home routers and mesh Wi-Fi networks frequently drop multicast mDNS packets. [`DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift) combines **4 discovery layers** so your TVs are found reliably:
 1. **Bonjour (`NWBrowser`):** Browses `_companion-link._tcp`, `_airplay._tcp`, `_raop._tcp`, `_amzn-wplay._tcp`, `_androidtvremote2._tcp`, `_googlecast._tcp`, `_viziocast._tcp`, and `_samsungmsf._tcp`.
-2. **SSDP Multicast (`239.255.255.250:1900`):** Discovers Roku ECP, Samsung, LG webOS, and DIAL TVs.
+2. **SSDP Multicast (`239.255.255.250:1900`):** Discovers Roku ECP, Samsung, LG webOS, and DIAL TVs (including Fire OS 7+ / OEM Fire TV Edition `/dd.xml`, `FireTVRemote` DIAL wake, and `WAKEUP: MAC=` capture for Wake-on-LAN).
 3. **ARP / Paced Local Subnet Probing:** Probes active LAN neighbors directly over unicast TCP with strict port verification.
 4. **Cached Device Metadata & Manual IP:** Remembers paired TVs (brand, model, ports, MAC address for Wake-on-LAN) so sleeping TVs remain reachable and identifiable across scans.
 
@@ -101,10 +101,10 @@ make ios
 make ios-deploy
 
 # Build signed macOS drag-to-Applications DMG
-make dmg VERSION=1.5.0
+make dmg VERSION=1.6.0
 
 # Build notarized & stapled Release DMG and publish to GitHub Releases
-make release publish VERSION=1.5.0
+make release publish VERSION=1.6.0
 ```
 
 > **Note:** Update `DEVELOPMENT_TEAM` in [`project.yml`](project.yml) (and `TEAM_ID` / `NOTARY_PROFILE` in [`Makefile`](Makefile)) to your own Apple Developer team when signing on another Mac.
