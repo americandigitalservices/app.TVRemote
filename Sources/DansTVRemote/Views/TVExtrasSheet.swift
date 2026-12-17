@@ -92,10 +92,7 @@ struct TVExtrasControlsView: View {
                         VStack(spacing: compact ? 6 : 8) {
                             if isNativeFireTV {
                                 HStack(spacing: compact ? 6 : 8) {
-                                    actionPill(title: "Settings", symbol: "gearshape", command: "settings_menu")
                                     actionPill(title: "Guide", symbol: "list.bullet.rectangle", command: "guide")
-                                }
-                                HStack(spacing: compact ? 6 : 8) {
                                     actionPill(title: "Options", symbol: "ellipsis.circle", command: "info")
                                     actionPill(title: "Home", symbol: "house", command: "exit")
                                 }
@@ -171,7 +168,7 @@ struct TVExtrasControlsView: View {
                         }
                     }
                     if isNativeFireTV {
-                        Text("Inputs, Channels & CC require ADB Debugging enabled on Fire TV.")
+                        Text("Settings, Inputs, Channels & CC require ADB Debugging on Fire TV.")
                             .font(.system(size: compact ? 9 : 10))
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.leading)

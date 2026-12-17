@@ -536,7 +536,7 @@ actor FireTVClient {
         case "select": return FireTVNativeRoute(path: "/v1/FireTV", action: "select", fallbackPath: nil)
         case "menu": return FireTVNativeRoute(path: "/v1/FireTV", action: "back", fallbackPath: nil)
         case "home": return FireTVNativeRoute(path: "/v1/FireTV", action: "home", fallbackPath: nil)
-        case "home_hold", "info": return FireTVNativeRoute(path: "/v1/FireTV", action: "menu", fallbackPath: nil)
+        case "home_hold", "settings_menu", "info": return FireTVNativeRoute(path: "/v1/FireTV", action: "menu", fallbackPath: nil)
         case "guide": return FireTVNativeRoute(path: "/v1/FireTV", action: "epg", fallbackPath: nil)
         case "play_pause", "play": return FireTVNativeRoute(path: "/v1/media", action: "play", fallbackPath: "/v1/FireTV")
         case "pause", "stop": return FireTVNativeRoute(path: "/v1/media", action: "pause", fallbackPath: "/v1/FireTV")
@@ -615,12 +615,6 @@ actor FireTVClient {
 
         guard let token = clientToken, !token.isEmpty else {
             throw FireTVError.notPaired
-        }
-
-        // Open Fire TV Settings app directly on native Lightning API
-        if command == "settings_menu" {
-            try await launchApp(packageName: "com.amazon.tv.settings.v2")
-            return
         }
 
         // Rewind & Fast Forward use /v1/media?action=scan with keyDown/keyUp JSON body
