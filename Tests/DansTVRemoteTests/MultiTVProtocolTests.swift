@@ -678,4 +678,37 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertEqual(LGNetCastClient.mapCommandToKeyCode("input_source"), 47)
         XCTAssertTrue(LGNetCastClient.buildKeyCommandXML(code: 24, sessionId: "99", udap: false).contains("<session>99</session>"))
     }
+
+    // MARK: - Hisense VIDAA OS (MQTTS :36669)
+
+    func testHisenseVIDAAMQTTCodecAndSSDP() throws {
+        // Remaining length encoding/decoding round-trip (single and multi-byte)
+        for sampleLen in [0, 42, 127, 128, 300, 16384] {
+            let encoded = MQTTPacketCodec.encodeRemainingLength(sampleLen)
+            let decoded = try XCTUnwrap(MQTTPacketCodec.decodeRemainingLength(encoded, startingAt: 0))
+            XCTAssertEqual(decoded.length, sampleLen)
+            XCTAssertEqual(decoded.bytesConsumed, encoded.count)
+        }
+
+        let connectPkt = MQTTPacketCodec.buildConnect(clientId: "RemoteApp_aabbccddeeff", username: "hisenseservice", password: "multimqttservice")
+        XCTAssertEqual(connectPkt.first, 0x10)
+        XCTAssertTrue(connectPkt.contains(Data("MQTT".utf8)))
+        XCTAssertTrue(connectPkt.contains(Data("hisenseservice".utf8)))
+
+        XCTAssertEqual(MQTTPacketCodec.parseConnAck(Data([0x20, 0x02, 0x00, 0x00])), 0x00)
+        XCTAssertNil(MQTTPacketCodec.parseConnAck(Data([0x10, 0x02, 0x00, 0x00])))
+
+        let pub = MQTTPacketCodec.buildPublish(topic: "/remoteapp/tv/remote_service/id/actions/sendkey", payload: "KEY_VOLUMEUP")
+        let parsed = try XCTUnwrap(MQTTPacketCodec.parsePublish(pub))
+        XCTAssertEqual(parsed.topic, "/remoteapp/tv/remote_service/id/actions/sendkey")
+        XCTAssertEqual(parsed.payload, "KEY_VOLUMEUP")
+
+        let xml = "<root><device><friendlyName>Den Hisense</friendlyName><manufacturer>Hisense</manufacturer><modelName>55U7K</modelName><UDN>uuid:his-1</UDN></device></root>"
+        let info = try XCTUnwrap(HisenseVIDAAClient.parseSSDPDescriptionXML(xml, host: "192.168.1.80"))
+        XCTAssertEqual(info.name, "Den Hisense")
+        XCTAssertEqual(info.os, "VIDAA OS")
+        XCTAssertEqual(info.port, 36669)
+        XCTAssertEqual(HisenseVIDAAClient.mapCommandToKey("volume_up"), "KEY_VOLUMEUP")
+        XCTAssertEqual(HisenseVIDAAClient.mapCommandToKey("input_source"), "KEY_SOURCE")
+    }
 }

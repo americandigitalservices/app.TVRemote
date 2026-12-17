@@ -11,6 +11,7 @@
 		020B16A8E1FD6BCA69F15CC5 /* AirPlayMRPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */; };
 		03652ACB5F151563177BBB95 /* SamsungTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */; };
 		043DDF52AE6278C7AE8B3711 /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D9C6B595CCE59C31C14E78 /* AppLog.swift */; };
+		0C636C2635B53D0A2B1FBFE6 /* HisenseVIDAAClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73186A3DC87809A195D461F8 /* HisenseVIDAAClient.swift */; };
 		145515F1BAE132A3421B959C /* DansTVRemoteiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C801F1341F3302BBB7529D37 /* DansTVRemoteiOSApp.swift */; };
 		1912AD3DA780E9EB399D3339 /* CredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97B15C7B4CECE5AF9091D001 /* CredentialStore.swift */; };
 		1E3BD6CDB00187FD2203F681 /* AirPlayMRPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */; };
@@ -23,6 +24,7 @@
 		392D6D18F1248DB08A6A4A74 /* SamsungLegacyClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE49F7A32E92BF17BFCD4ACC /* SamsungLegacyClient.swift */; };
 		3F96C57B62A87C2A5789D9B4 /* RemoteControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ED2999024A52AF65BAB04BA /* RemoteControls.swift */; };
 		411D08F2B7F5E7A48547F557 /* RemoteWindowBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11193A3141743CF7345F2F66 /* RemoteWindowBridge.swift */; };
+		453EAD9901CD78EEF270B212 /* HisenseVIDAAClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73186A3DC87809A195D461F8 /* HisenseVIDAAClient.swift */; };
 		4591BA7EDA6908874A4CFCCD /* AppIconFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */; };
 		48B3DEB6C938BFCD7B18FB70 /* BigUInt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */; };
 		49BAED25C881B7BA88D00F63 /* LGTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 227859D3702077789C22B0CF /* LGTVClient.swift */; };
@@ -110,6 +112,7 @@
 		41FFFCBD83724D032F05C96E /* DansTVRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DansTVRemoteApp.swift; sourceTree = "<group>"; };
 		426784ADE8A4BBC31CE955BA /* SonyBraviaClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SonyBraviaClient.swift; sourceTree = "<group>"; };
 		4971BC4B4F2F47437E473716 /* RokuTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RokuTVClient.swift; sourceTree = "<group>"; };
+		73186A3DC87809A195D461F8 /* HisenseVIDAAClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HisenseVIDAAClient.swift; sourceTree = "<group>"; };
 		75947B4BF165EF46FCF04C17 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		75D9C6B595CCE59C31C14E78 /* AppLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLog.swift; sourceTree = "<group>"; };
 		76316217028900A5E7089DB3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -220,6 +223,7 @@
 				2A762752DBEE7002381D3A17 /* CompanionClient.swift */,
 				E120A197C6E6E6FBD291391E /* FireTVClient.swift */,
 				198B61316016392F2848A070 /* HAPCrypto.swift */,
+				73186A3DC87809A195D461F8 /* HisenseVIDAAClient.swift */,
 				1ACE96AD86DEF1EBD8BCFA3E /* LGNetCastClient.swift */,
 				227859D3702077789C22B0CF /* LGTVClient.swift */,
 				F116A00910169E8CDA453E2F /* MiniProtobuf.swift */,
@@ -403,6 +407,7 @@
 				9C258C7730544FC101A565AD /* DeviceDiscovery.swift in Sources */,
 				BB2E049AF7C183E1E3E76E24 /* FireTVClient.swift in Sources */,
 				50D58CCA7BEC6EC95054A8B1 /* HAPCrypto.swift in Sources */,
+				453EAD9901CD78EEF270B212 /* HisenseVIDAAClient.swift in Sources */,
 				BA8B1A2E0C1C49A39554094C /* LGNetCastClient.swift in Sources */,
 				49BAED25C881B7BA88D00F63 /* LGTVClient.swift in Sources */,
 				BA9C0862A0C9C1E75D182A61 /* MiniProtobuf.swift in Sources */,
@@ -443,6 +448,7 @@
 				807C956FA0D7E41BED74B74B /* GlobalHotkeyManager.swift in Sources */,
 				DD1802CF2FF13FEFE2DD0DEB /* HAPCrypto.swift in Sources */,
 				744CF695450BF045D12D70A6 /* HardwareMediaKeyInterceptor.swift in Sources */,
+				0C636C2635B53D0A2B1FBFE6 /* HisenseVIDAAClient.swift in Sources */,
 				CCB070BECEE8E3E6D7FC4129 /* LGNetCastClient.swift in Sources */,
 				F2CA53AF97BB991487022D88 /* LGTVClient.swift in Sources */,
 				2995FFD5634511886E5F4D16 /* MiniProtobuf.swift in Sources */,

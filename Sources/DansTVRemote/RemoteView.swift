@@ -1799,6 +1799,7 @@ struct RemoteView: View {
         case .androidTV: return Color(red: 0.22, green: 0.80, blue: 0.66)
         case .vizio: return Color(red: 0.95, green: 0.76, blue: 0.25)
         case .sony: return Color(red: 0.58, green: 0.68, blue: 0.98)
+        case .hisense: return Color(red: 0.00, green: 0.72, blue: 0.68)
         }
     }
 
@@ -2020,6 +2021,21 @@ struct RemoteView: View {
                                     .font(.caption2)
                                 } else {
                                     Text("4-digit PIN or Pre-Shared Key")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            case .hisense:
+                                if device.hisensePaired {
+                                    Label("Paired", systemImage: "checkmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
+                                    }
+                                    .platformLinkButton(color: .red)
+                                    .font(.caption2)
+                                } else {
+                                    Text("4-digit PIN pairing")
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                 }

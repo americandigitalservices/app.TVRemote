@@ -15,6 +15,7 @@ enum AppLog {
     static let androidtv = Logger(subsystem: subsystem, category: "androidtv")
     static let vizio = Logger(subsystem: subsystem, category: "vizio")
     static let sony = Logger(subsystem: subsystem, category: "sony")
+    static let hisense = Logger(subsystem: subsystem, category: "hisense")
     static let icons = Logger(subsystem: subsystem, category: "icons")
 }
 

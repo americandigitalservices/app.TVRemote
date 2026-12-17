@@ -52,6 +52,7 @@ targets:
           - _googlecast._tcp
           - _viziocast._tcp
           - _samsungmsf._tcp
+          - _hisense._tcp
     entitlements:
       path: Resources/DansTVRemote.entitlements
     settings:
@@ -131,6 +132,7 @@ targets:
           - _googlecast._tcp
           - _viziocast._tcp
           - _samsungmsf._tcp
+          - _hisense._tcp
     settings:
       base:
         PRODUCT_NAME: DansTVRemote

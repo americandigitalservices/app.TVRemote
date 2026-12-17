@@ -28,7 +28,7 @@ final class DeviceDiscovery {
         let localNetworkDenied: Bool
     }
 
-    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555, 55000]
+    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555, 55000, 36669]
     private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008]
 
     static func scan(
@@ -152,6 +152,7 @@ final class DeviceDiscovery {
         let checkVizio = openPorts.contains(7345) || openPorts.contains(9000)
         let checkSony = openPorts.contains(80)
         let checkAndroid = openPorts.contains(6466)
+        let checkHisense = verifiedOpenPorts.contains(36669) || !ssdpLocations.isEmpty
 
         async let appleTask: DiscoveredEndpoint? = checkApple ? probeAppleTV(host: host, timeoutSeconds: timeout) : nil
         async let samsungTask: DiscoveredEndpoint? = checkSamsung ? probeSamsung(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
@@ -160,9 +161,10 @@ final class DeviceDiscovery {
         async let vizioTask: DiscoveredEndpoint? = checkVizio ? probeVizio(host: host, timeoutSeconds: timeout) : nil
         async let sonyTask: DiscoveredEndpoint? = checkSony ? probeSony(host: host, timeoutSeconds: timeout) : nil
         async let androidTask: DiscoveredEndpoint? = checkAndroid ? probeAndroidTV(host: host, timeoutSeconds: timeout) : nil
+        async let hisenseTask: DiscoveredEndpoint? = checkHisense ? probeHisense(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
 
-        let (apple, samsung, roku, lg, vizio, sony, android) = await (
-            appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask
+        let (apple, samsung, roku, lg, vizio, sony, android, hisense) = await (
+            appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask, hisenseTask
         )
 
         var found: [DiscoveredEndpoint] = []
@@ -175,6 +177,7 @@ final class DeviceDiscovery {
         } else if let android {
             found.append(android)
         }
+        if let hisense, found.isEmpty { found.append(hisense) }
         // Only accept a generic port-only LG match if no other TV brand already claimed this IP
         if let lg {
             if !lg.deviceId.hasPrefix("lg-") || found.isEmpty {
@@ -417,6 +420,49 @@ final class DeviceDiscovery {
             macAddress: nil,
             adbAvailable: false
         )
+    }
+
+    private static func probeHisense(
+        host: String,
+        verifiedOpenPorts: Set<UInt16>,
+        ssdpLocations: Set<String>,
+        ssdpMac: String?,
+        timeoutSeconds: TimeInterval
+    ) async -> DiscoveredEndpoint? {
+        var ssdpInfo: HisenseVIDAADeviceInfo?
+        for loc in ssdpLocations {
+            guard let url = URL(string: loc) else { continue }
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = timeoutSeconds
+            let sess = URLSession(configuration: config)
+            defer { sess.invalidateAndCancel() }
+            if let (data, resp) = try? await sess.data(from: url),
+               let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                let text = String(decoding: data, as: UTF8.self)
+                if let info = HisenseVIDAAClient.parseSSDPDescriptionXML(text, host: host) {
+                    ssdpInfo = info
+                    break
+                }
+            }
+        }
+        if verifiedOpenPorts.contains(36669),
+           let mqttInfo = await HisenseVIDAAClient.probeMQTT(host: host, port: 36669, timeoutSeconds: min(1.5, timeoutSeconds)) {
+            let best = ssdpInfo ?? mqttInfo
+            return DiscoveredEndpoint(
+                name: best.name,
+                host: host,
+                platform: .hisense,
+                model: best.model,
+                os: best.os,
+                deviceId: best.id,
+                companionPort: 0,
+                airplayPort: 0,
+                servicePort: 36669,
+                macAddress: ssdpMac ?? best.macAddress,
+                adbAvailable: false
+            )
+        }
+        return nil
     }
 
     private static func probeSony(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
@@ -796,6 +842,7 @@ private final class NWBonjourResolver {
         "_googlecast._tcp",
         "_viziocast._tcp",
         "_samsungmsf._tcp",
+        "_hisense._tcp",
     ]
 
     private let queue = DispatchQueue(label: "com.americandigitalservices.danstvremote.bonjour")
