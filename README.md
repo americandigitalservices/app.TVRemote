@@ -5,7 +5,7 @@
 <h1 align="center">Dan's TV Remote</h1>
 
 <p align="center">
-  A fast, <strong>100% pure native Swift</strong> universal Wi-Fi TV remote for <strong>macOS, iPhone, and iPad</strong> — zero third-party dependencies, zero ads, zero tracking, controlling 8 smart TV ecosystems directly over your local network.
+  A fast, <strong>100% pure native Swift</strong> universal Wi-Fi TV remote for <strong>macOS, iPhone, and iPad</strong> — zero third-party dependencies, zero ads, zero tracking, controlling 13 smart TV ecosystems (15 local protocols) directly over your local network.
 </p>
 
 ---
@@ -40,12 +40,19 @@
 | **Apple TV** *(tvOS 15+)* | Companion Link + AirPlay 2 / MRP | 1-PIN (HAP SRP-6a) | Live + Scrubbing | Full + Icons | — | Wake via Companion |
 | **Samsung Smart TV** *(Tizen 2016+)* | Local WebSocket (`:8001` / `:8002`) | On-TV Allow | — | Curated + Launch | Full (HDMI, Ch, Num, Color) | Yes |
 | **Samsung Smart TV** *(2014–2015 H/J)* | Encrypted SmartView (`:8080` / `:8000`) | 4-Digit PIN (SPC) | — | Curated + Launch | Full (HDMI, Ch, Num, Color) | Yes |
-| **LG webOS** | SSAP WebSocket (`:3000` / `:3001`) | On-TV Allow | Active App | Full + TV Icons | Full (Inputs, Ch, Num, Color) | Yes |
+| **Samsung Smart TV** *(2011–2013 D/E/F)* | Legacy Binary TCP (`:55000`) | On-TV Allow | — | — | Full (HDMI, Ch, Num, Color) | Yes |
+| **LG webOS** *(2014+)* | SSAP WebSocket (`:3000` / `:3001`) | On-TV Allow | Active App | Full + TV Icons | Full (Inputs, Ch, Num, Color) | Yes |
+| **LG NetCast** *(2012–2014)* | ROAP / UDAP XML (`:8080`) | 6-Digit PIN | — | — | Full (Inputs, Ch, Num, Color) | Yes |
 | **Roku** | ECP HTTP (`:8060`) | None (Instant) | Active App | Full + TV Icons | Full (HDMI, Ch, Playback) | — |
 | **Amazon Fire TV** *(Sticks, Cubes & Fire TV Edition — Insignia, Toshiba, Omni)* | Native Lightning HTTPS (`:8080`) + DIAL Wake (`:8009`) + Optional ADB | 4-Digit PIN / ADB Auth | ADB Mode | Full + Live TV Icons | Guide, Options, Playback *(+ Inputs/Ch/CC via ADB)* | Yes (SSDP MAC) |
 | **Google TV / Android TV** | Android TV Remote v2 TLS + Optional ADB | 6-Char Hex PIN | ADB Mode | Full | Full (Inputs, Ch, Num, Color) | — |
 | **Vizio SmartCast** | Local REST HTTPS (`:7345`) | 4-Digit PIN | — | Curated + Launch | Full (Inputs, Ch, Num, CC) | — |
 | **Sony Bravia** | IRCC SOAP + REST (`:80`) | Pre-Shared Key (PSK) | — | Full + Icons | Full (HDMI, Ch, Num, Color) | Yes |
+| **Hisense VIDAA OS** *(2016+)* | Pure-Swift MQTTS (`:36669`) | 4-Digit PIN | — | Curated + Launch | Full (Inputs, Ch, Num, Color) | Yes |
+| **Philips JointSpace** *(Saphi, Android & Titan OS)* | HTTP (`:1925`) / HTTPS Digest (`:1926`) | None / 4-Digit PIN | — | Full (v6) | Full (Inputs, Ch, Num, Color) | Yes |
+| **Panasonic VIERA** *(2013–2023)* | UPnP SOAP (`:55000`, Classic & AES/HMAC) | None / 4-Digit PIN | — | — | Full (Inputs, Ch, Num, Color) | Yes |
+| **Vestel Smart Center** *(EU Toshiba, JVC, Bush, Hitachi, Finlux)* | HTTP XML (`:56789`) | None (Instant) | — | — | Full (Inputs, Ch, Num, Color) | Yes |
+| **Sharp Aquos** *(2012–2016)* | ASCII TCP (`:10002`) | None / TV Login | — | — | Full (HDMI, Ch, Num, Color) | — |
 
 ---
 
@@ -65,7 +72,7 @@
 
 ### Multi-Layer Local Discovery
 Home routers and mesh Wi-Fi networks frequently drop multicast mDNS packets. [`DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift) combines **4 discovery layers** so your TVs are found reliably:
-1. **Bonjour (`NWBrowser`):** Browses `_companion-link._tcp`, `_airplay._tcp`, `_raop._tcp`, `_amzn-wplay._tcp`, `_androidtvremote2._tcp`, `_googlecast._tcp`, `_viziocast._tcp`, and `_samsungmsf._tcp`.
+1. **Bonjour (`NWBrowser`):** Browses `_companion-link._tcp`, `_airplay._tcp`, `_raop._tcp`, `_amzn-wplay._tcp`, `_androidtvremote2._tcp`, `_googlecast._tcp`, `_viziocast._tcp`, `_samsungmsf._tcp`, and `_hisense._tcp`.
 2. **SSDP Multicast (`239.255.255.250:1900`):** Discovers Roku ECP, Samsung, LG webOS, and DIAL TVs (including Fire OS 7+ / OEM Fire TV Edition `/dd.xml`, `FireTVRemote` DIAL wake, and `WAKEUP: MAC=` capture for Wake-on-LAN).
 3. **ARP / Paced Local Subnet Probing:** Probes active LAN neighbors directly over unicast TCP with strict port verification.
 4. **Cached Device Metadata & Manual IP:** Remembers paired TVs (brand, model, ports, MAC address for Wake-on-LAN) so sleeping TVs remain reachable and identifiable across scans.
@@ -116,8 +123,9 @@ make release publish VERSION=1.6.0
 Zero SwiftPM or CocoaPods dependencies — built purely on Apple system frameworks (`SwiftUI`, `Network`, `CryptoKit`, `CommonCrypto`, `Security`, `AppKit` / `UIKit`, `Carbon`, `ServiceManagement`):
 
 * **Apple TV:** [`BigUInt.swift`](Sources/DansTVRemote/Protocol/BigUInt.swift), [`HAPCrypto.swift`](Sources/DansTVRemote/Protocol/HAPCrypto.swift), [`OPACK.swift`](Sources/DansTVRemote/Protocol/OPACK.swift), [`CompanionClient.swift`](Sources/DansTVRemote/Protocol/CompanionClient.swift), [`MiniProtobuf.swift`](Sources/DansTVRemote/Protocol/MiniProtobuf.swift), [`AirPlayMRPClient.swift`](Sources/DansTVRemote/Protocol/AirPlayMRPClient.swift)
-* **Samsung (Modern & Legacy H/J):** [`SamsungTVClient.swift`](Sources/DansTVRemote/Protocol/SamsungTVClient.swift), [`SamsungEncryptedClient.swift`](Sources/DansTVRemote/Protocol/SamsungEncryptedClient.swift)
-* **LG, Roku, Fire TV, Android TV, Vizio, Sony:** [`LGTVClient.swift`](Sources/DansTVRemote/Protocol/LGTVClient.swift), [`RokuTVClient.swift`](Sources/DansTVRemote/Protocol/RokuTVClient.swift), [`FireTVClient.swift`](Sources/DansTVRemote/Protocol/FireTVClient.swift), [`AndroidTVClient.swift`](Sources/DansTVRemote/Protocol/AndroidTVClient.swift), [`ADBClient.swift`](Sources/DansTVRemote/Protocol/ADBClient.swift), [`VizioTVClient.swift`](Sources/DansTVRemote/Protocol/VizioTVClient.swift), [`SonyBraviaClient.swift`](Sources/DansTVRemote/Protocol/SonyBraviaClient.swift)
+* **Samsung (Modern, H/J & Legacy D/E/F):** [`SamsungTVClient.swift`](Sources/DansTVRemote/Protocol/SamsungTVClient.swift), [`SamsungEncryptedClient.swift`](Sources/DansTVRemote/Protocol/SamsungEncryptedClient.swift), [`SamsungLegacyClient.swift`](Sources/DansTVRemote/Protocol/SamsungLegacyClient.swift)
+* **LG (webOS & NetCast), Roku, Fire TV, Android TV, Vizio, Sony:** [`LGTVClient.swift`](Sources/DansTVRemote/Protocol/LGTVClient.swift), [`LGNetCastClient.swift`](Sources/DansTVRemote/Protocol/LGNetCastClient.swift), [`RokuTVClient.swift`](Sources/DansTVRemote/Protocol/RokuTVClient.swift), [`FireTVClient.swift`](Sources/DansTVRemote/Protocol/FireTVClient.swift), [`AndroidTVClient.swift`](Sources/DansTVRemote/Protocol/AndroidTVClient.swift), [`ADBClient.swift`](Sources/DansTVRemote/Protocol/ADBClient.swift), [`VizioTVClient.swift`](Sources/DansTVRemote/Protocol/VizioTVClient.swift), [`SonyBraviaClient.swift`](Sources/DansTVRemote/Protocol/SonyBraviaClient.swift)
+* **Hisense VIDAA, Philips JointSpace, Panasonic VIERA, Vestel, Sharp:** [`HisenseVIDAAClient.swift`](Sources/DansTVRemote/Protocol/HisenseVIDAAClient.swift), [`PhilipsTVClient.swift`](Sources/DansTVRemote/Protocol/PhilipsTVClient.swift), [`PanasonicVieraClient.swift`](Sources/DansTVRemote/Protocol/PanasonicVieraClient.swift), [`VestelTVClient.swift`](Sources/DansTVRemote/Protocol/VestelTVClient.swift), [`SharpAquosClient.swift`](Sources/DansTVRemote/Protocol/SharpAquosClient.swift)
 * **Discovery, Persistence & Icons:** [`DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift), [`CredentialStore.swift`](Sources/DansTVRemote/CredentialStore.swift), [`AppIconFetcher.swift`](Sources/DansTVRemote/AppIconFetcher.swift), [`PlatformCompat.swift`](Sources/DansTVRemote/PlatformCompat.swift)
 * **UI & Input:** [`RemoteView.swift`](Sources/DansTVRemote/RemoteView.swift), [`TVExtrasSheet.swift`](Sources/DansTVRemote/Views/TVExtrasSheet.swift), [`RemoteControls.swift`](Sources/DansTVRemote/Views/RemoteControls.swift), [`AppGridComponents.swift`](Sources/DansTVRemote/Views/AppGridComponents.swift), [`NowPlayingArtworkView.swift`](Sources/DansTVRemote/Views/NowPlayingArtworkView.swift), [`Input/`](Sources/DansTVRemote/Input)
 * **Vector Artwork:** [`AppIcon.svg`](Resources/AppIcon.svg), [`DMGIcon.svg`](Resources/DMGIcon.svg), [`MenuBarIcon.svg`](Resources/MenuBarIcon.svg)
