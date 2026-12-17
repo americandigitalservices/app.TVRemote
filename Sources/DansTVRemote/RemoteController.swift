@@ -45,10 +45,11 @@ enum PairingTarget: Equatable {
     case sonyPin
     case hisensePin
     case philipsPin
+    case panasonicPin
 
     var requiresPinInput: Bool {
         switch self {
-        case .companion, .airplay, .samsungPin, .fireTVPin, .lgNetCastPin, .androidTVPin, .vizioPin, .sonyPin, .hisensePin, .philipsPin: return true
+        case .companion, .airplay, .samsungPin, .fireTVPin, .lgNetCastPin, .androidTVPin, .vizioPin, .sonyPin, .hisensePin, .philipsPin, .panasonicPin: return true
         case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB: return false
         }
     }
@@ -81,6 +82,7 @@ enum PairingTarget: Equatable {
         case .sonyPin: return "tv.inset.filled"
         case .hisensePin: return "tv.fill"
         case .philipsPin: return "sparkles.tv"
+        case .panasonicPin: return "tv.and.mediabox"
         }
     }
 
@@ -100,6 +102,7 @@ enum PairingTarget: Equatable {
         case .sonyPin: return "Pair Sony Bravia TV"
         case .hisensePin: return "Pair Hisense VIDAA TV"
         case .philipsPin: return "Pair Philips TV"
+        case .panasonicPin: return "Pair Panasonic VIERA TV"
         }
     }
 
@@ -133,6 +136,8 @@ enum PairingTarget: Equatable {
             return "Enter the 4-digit PIN displayed on your Hisense VIDAA TV screen."
         case .philipsPin:
             return "Enter the 4-digit PIN displayed on your Philips TV screen."
+        case .panasonicPin:
+            return "Enter the 4-digit PIN displayed on your Panasonic VIERA TV screen."
         }
     }
 }
@@ -191,6 +196,7 @@ final class RemoteController: ObservableObject {
     private var sonyClient: SonyBraviaClient?
     private var hisenseClient: HisenseVIDAAClient?
     private var philipsClient: PhilipsTVClient?
+    private var panasonicClient: PanasonicVieraClient?
 
     // In-progress pairing clients
     private var pairingCompanionClient: CompanionClient?
@@ -206,6 +212,7 @@ final class RemoteController: ObservableObject {
     private var pairingSonyClient: SonyBraviaClient?
     private var pairingHisenseClient: HisenseVIDAAClient?
     private var pairingPhilipsClient: PhilipsTVClient?
+    private var pairingPanasonicClient: PanasonicVieraClient?
 
     private var nowPlayingTicker: Task<Void, Never>?
     private var isReconnectingCompanion = false
@@ -301,6 +308,7 @@ final class RemoteController: ObservableObject {
         sonyClient = nil
         hisenseClient = nil
         philipsClient = nil
+        panasonicClient = nil
         Task {
             await comp?.disconnect()
             await ap?.disconnect()
@@ -548,7 +556,7 @@ final class RemoteController: ObservableObject {
                 companionPort: ep.companionPort,
                 airplayPort: ep.airplayPort,
                 servicePort: ep.servicePort,
-                macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.fireTVMac ?? stored?.lgMac ?? stored?.sonyMac ?? stored?.hisenseMac ?? stored?.philipsMac,
+                macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.fireTVMac ?? stored?.lgMac ?? stored?.sonyMac ?? stored?.hisenseMac ?? stored?.philipsMac ?? stored?.panasonicMac,
                 companionPaired: stored?.companion != nil,
                 airplayPaired: stored?.airplay != nil,
                 samsungTokenSaved: ep.servicePort == 8000 ? SamsungEncryptedClient.isEncryptedToken(stored?.samsungToken) : (stored?.samsungToken != nil),
@@ -559,6 +567,7 @@ final class RemoteController: ObservableObject {
                 sonyPaired: (stored?.sonyCookie != nil || stored?.sonyPSK != nil),
                 hisensePaired: stored?.hisenseClientId != nil,
                 philipsPaired: (stored?.philipsUsername != nil && stored?.philipsPassword != nil),
+                panasonicPaired: (stored?.panasonicAppId != nil && stored?.panasonicEncKey != nil),
                 adbAvailable: ep.adbAvailable,
                 fireTVUseADB: defaultFireADB,
                 connected: connectedDevice?.id == ep.deviceId
@@ -609,6 +618,12 @@ final class RemoteController: ObservableObject {
                     return
                 }
                 resolvedTarget = .philipsPin
+            case .panasonic:
+                if !device.os.contains("PIN") {
+                    await connect(device: device)
+                    return
+                }
+                resolvedTarget = .panasonicPin
             }
         }
 
@@ -670,6 +685,10 @@ final class RemoteController: ObservableObject {
                 let client = PhilipsTVClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 1926, apiVersion: 6)
                 try await client.startPairing()
                 pairingPhilipsClient = client
+            case .panasonicPin:
+                let client = PanasonicVieraClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 55000)
+                try await client.startPairing()
+                pairingPanasonicClient = client
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -984,6 +1003,23 @@ final class RemoteController: ObservableObject {
                 statusMessage = "Paired with \(device.name)"
                 await finalizePhilipsConnection(client: client, device: device)
 
+            case .panasonicPin:
+                guard let client = pairingPanasonicClient else { return }
+                let (appId, encKey) = try await client.finishPairing(pin: pin)
+                pairingPanasonicClient = nil
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .panasonic
+                stored.panasonicAppId = appId
+                stored.panasonicEncKey = encKey
+                if let mac = device.macAddress { stored.panasonicMac = mac }
+                store.setCredentials(stored, for: device.id)
+                refreshDeviceFlags()
+
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                await finalizePanasonicConnection(client: client, device: device)
+
             case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB:
                 break
             }
@@ -1016,6 +1052,7 @@ final class RemoteController: ObservableObject {
         pairingSonyClient = nil
         pairingHisenseClient = nil
         pairingPhilipsClient = nil
+        pairingPanasonicClient = nil
         Task {
             await comp?.disconnect()
             await ap?.disconnect()
@@ -1073,6 +1110,7 @@ final class RemoteController: ObservableObject {
             copy.sonyPaired = (stored?.sonyCookie != nil || stored?.sonyPSK != nil)
             copy.hisensePaired = stored?.hisenseClientId != nil
             copy.philipsPaired = (stored?.philipsUsername != nil && stored?.philipsPassword != nil)
+            copy.panasonicPaired = (stored?.panasonicAppId != nil && stored?.panasonicEncKey != nil)
             if let adbPref = stored?.fireTVUseADB {
                 copy.fireTVUseADB = adbPref
             }
@@ -1112,6 +1150,8 @@ final class RemoteController: ObservableObject {
             await connectHisense(device: device)
         case .philips:
             await connectPhilips(device: device)
+        case .panasonic:
+            await connectPanasonic(device: device)
         }
     }
 
@@ -1482,6 +1522,29 @@ final class RemoteController: ObservableObject {
         Task { await fetchApps() }
     }
 
+    private func connectPanasonic(device: TVDevice) async {
+        let stored = store.credentials(for: device.id)
+        let needsPin = device.os.contains("PIN")
+        if needsPin, (stored?.panasonicAppId == nil || stored?.panasonicEncKey == nil) {
+            await startPairing(device: device, target: .panasonicPin)
+            return
+        }
+        let client = PanasonicVieraClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 55000)
+        if let appId = stored?.panasonicAppId, let encKey = stored?.panasonicEncKey {
+            await client.configureEncryption(appId: appId, encKeyBase64: encKey)
+        }
+        await finalizePanasonicConnection(client: client, device: device)
+    }
+
+    private func finalizePanasonicConnection(client: PanasonicVieraClient, device: TVDevice) async {
+        await disconnect()
+        self.panasonicClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+    }
+
     private func connectPhilips(device: TVDevice) async {
         let port: UInt16 = device.servicePort > 0 ? device.servicePort : 1926
         let stored = store.credentials(for: device.id)
@@ -1695,6 +1758,7 @@ final class RemoteController: ObservableObject {
         sonyClient = nil
         hisenseClient = nil
         philipsClient = nil
+        panasonicClient = nil
         connectedDevice = nil
         isDemoMode = false
         isAirPlayConnected = false
@@ -2267,6 +2331,25 @@ final class RemoteController: ObservableObject {
                     }
                 }
             }
+
+        case .panasonic:
+            if action == "turn_on" {
+                if let mac = device.macAddress ?? store.credentials(for: device.id)?.panasonicMac {
+                    SamsungTVClient.sendWakeOnLAN(macAddress: mac, host: device.address)
+                    statusMessage = "Sent Wake-on-LAN to \(device.name)"
+                }
+            }
+            Task {
+                guard let pana = panasonicClient else { return }
+                do {
+                    try await pana.sendCommand(action)
+                    if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                } catch {
+                    if action != "turn_on" {
+                        errorMessage = "Panasonic command failed: \(error.localizedDescription)"
+                    }
+                }
+            }
         }
     }
 
@@ -2714,7 +2797,7 @@ final class RemoteController: ObservableObject {
                     for _ in 0..<removedCount { try? await andr.sendBackspace() }
                 }
             }
-        case .vizio, .sony, .hisense, .philips:
+        case .vizio, .sony, .hisense, .philips, .panasonic:
             liveTextLastSent = newText
         }
     }
@@ -2770,7 +2853,7 @@ final class RemoteController: ObservableObject {
                 for _ in 0..<max(prevLen, 1) { try? await andr.sendBackspace() }
                 statusMessage = "Cleared text"
             }
-        case .vizio, .sony, .hisense, .philips:
+        case .vizio, .sony, .hisense, .philips, .panasonic:
             statusMessage = "Cleared text"
         }
     }
@@ -2820,6 +2903,8 @@ final class RemoteController: ObservableObject {
         case .philips:
             guard let ph = philipsClient else { return }
             list = await ph.fetchApps()
+        case .panasonic:
+            list = []
         }
 
         if let savedOrder = store.appOrder(for: device.id), !savedOrder.isEmpty {
@@ -2905,6 +2990,8 @@ final class RemoteController: ObservableObject {
                 case .philips:
                     guard let ph = philipsClient else { return }
                     try await ph.launchApp(appId: app.id)
+                case .panasonic:
+                    break
                 }
                 statusMessage = "Launched \(app.name)"
             } catch {

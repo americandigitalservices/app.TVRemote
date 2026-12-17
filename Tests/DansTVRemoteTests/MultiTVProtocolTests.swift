@@ -753,4 +753,40 @@ final class MultiTVProtocolTests: XCTestCase {
         let appsJSON = #"{"applications":[{"id":"com.netflix.ninja","label":"Netflix"},{"id":"com.google.android.youtube.tv","label":"YouTube"}]}"#
         XCTAssertEqual(PhilipsTVClient.parseApplicationsJSON(Data(appsJSON.utf8)).map(\.name), ["Netflix", "YouTube"])
     }
+
+    // MARK: - Panasonic VIERA (:55000 Classic & 2018+ Encrypted)
+
+    func testPanasonicVieraDDDXMLSOAPAndEncryptedRoundTrip() throws {
+        let dddXML = """
+        <root><device>
+          <friendlyName>Cinema VIERA</friendlyName>
+          <manufacturer>Panasonic</manufacturer>
+          <modelName>TX-55GZ1000</modelName>
+          <UDN>uuid:4d454930-0100-1000-8001-aabbccddeeff</UDN>
+        </device></root>
+        """
+        let info = try XCTUnwrap(PanasonicVieraClient.parseDDDXML(dddXML, host: "192.168.1.82"))
+        XCTAssertEqual(info.name, "Cinema VIERA")
+        XCTAssertEqual(info.model, "TX-55GZ1000")
+        XCTAssertEqual(info.port, 55000)
+
+        let soap = PanasonicVieraClient.buildSOAPEnvelope(action: "X_SendKey", innerXML: "<X_KeyEvent>NRC_VOLUP-ONOFF</X_KeyEvent>")
+        XCTAssertTrue(soap.contains("urn:panasonic-com:service:p00NetworkControl:1"))
+        XCTAssertTrue(soap.contains("NRC_VOLUP-ONOFF"))
+        XCTAssertEqual(PanasonicVieraClient.mapCommandToKey("input_source"), "NRC_CHG_INPUT-ONOFF")
+
+        // Verify 2018+ AES-128-CBC + HMAC-SHA256 session key derivation & payload round-trip
+        let iv = Data((0..<16).map { UInt8($0 + 0x10) })
+        let keys = try XCTUnwrap(PanasonicVieraCrypto.deriveSessionKeys(fromKeyData: iv))
+        XCTAssertEqual(keys.aesKey.count, 16)
+        XCTAssertEqual(keys.hmacKey.count, 32)
+        // First 4 bytes of aesKey are bitwise NOT of iv[3], iv[2], iv[1], iv[0]
+        XCTAssertEqual(keys.aesKey[0], ~iv[3])
+        XCTAssertEqual(keys.aesKey[3], ~iv[0])
+
+        let secretXML = "<X_AppId>app123</X_AppId><X_EncKey>AAAAAAAAAAAAAAAAAAAAAA==</X_EncKey>"
+        let encrypted = try XCTUnwrap(PanasonicVieraCrypto.encryptPayload(secretXML, keys: keys, randomPrefix: Data(repeating: 0x42, count: 12)))
+        let decrypted = try XCTUnwrap(PanasonicVieraCrypto.decryptPayload(encrypted, keys: keys))
+        XCTAssertEqual(decrypted, secretXML)
+    }
 }

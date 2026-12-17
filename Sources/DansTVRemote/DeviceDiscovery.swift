@@ -154,6 +154,7 @@ final class DeviceDiscovery {
         let checkAndroid = openPorts.contains(6466)
         let checkHisense = verifiedOpenPorts.contains(36669) || !ssdpLocations.isEmpty
         let checkPhilips = openPorts.contains(1926) || openPorts.contains(1925)
+        let checkPanasonic = openPorts.contains(55000)
 
         async let appleTask: DiscoveredEndpoint? = checkApple ? probeAppleTV(host: host, timeoutSeconds: timeout) : nil
         async let samsungTask: DiscoveredEndpoint? = checkSamsung ? probeSamsung(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
@@ -164,14 +165,16 @@ final class DeviceDiscovery {
         async let androidTask: DiscoveredEndpoint? = checkAndroid ? probeAndroidTV(host: host, timeoutSeconds: timeout) : nil
         async let hisenseTask: DiscoveredEndpoint? = checkHisense ? probeHisense(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
         async let philipsTask: DiscoveredEndpoint? = checkPhilips ? probePhilips(host: host, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
+        async let panasonicTask: DiscoveredEndpoint? = checkPanasonic ? probePanasonic(host: host, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
 
-        let (apple, samsung, roku, lg, vizio, sony, android, hisense, philips) = await (
-            appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask, hisenseTask, philipsTask
+        let (apple, samsung, roku, lg, vizio, sony, android, hisense, philips, panasonic) = await (
+            appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask, hisenseTask, philipsTask, panasonicTask
         )
 
         var found: [DiscoveredEndpoint] = []
         if let apple { found.append(apple) }
-        if let samsung { found.append(samsung) }
+        if let panasonic { found.append(panasonic) }
+        if let samsung, panasonic == nil { found.append(samsung) }
         if let roku { found.append(roku) }
         if let vizio { found.append(vizio) }
         if let philips {
@@ -422,6 +425,29 @@ final class DeviceDiscovery {
             airplayPort: 0,
             servicePort: info.port,
             macAddress: nil,
+            adbAvailable: false
+        )
+    }
+
+    private static func probePanasonic(
+        host: String,
+        ssdpMac: String?,
+        timeoutSeconds: TimeInterval
+    ) async -> DiscoveredEndpoint? {
+        guard let info = await PanasonicVieraClient.probeDeviceInfo(host: host, port: 55000, timeoutSeconds: min(1.5, timeoutSeconds)) else {
+            return nil
+        }
+        return DiscoveredEndpoint(
+            name: info.name,
+            host: host,
+            platform: .panasonic,
+            model: info.model,
+            os: info.os,
+            deviceId: info.id,
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: info.port,
+            macAddress: ssdpMac ?? info.macAddress,
             adbAvailable: false
         )
     }

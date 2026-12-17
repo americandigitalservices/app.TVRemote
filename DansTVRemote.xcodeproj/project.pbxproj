@@ -33,6 +33,7 @@
 		4F81DA4A4D2B31155945E93D /* SamsungEncryptedClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 095484EBAC928893B2D0A4A3 /* SamsungEncryptedClient.swift */; };
 		50D58CCA7BEC6EC95054A8B1 /* HAPCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B61316016392F2848A070 /* HAPCrypto.swift */; };
 		57562D2968E954643BB6AAE8 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75947B4BF165EF46FCF04C17 /* Models.swift */; };
+		5B0A1189B82B9FD1A88DF125 /* PanasonicVieraClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB57EF3416D8B8BD7A9F8BB /* PanasonicVieraClient.swift */; };
 		5B4827DC9C3AC2514A92AB0B /* TVExtrasSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111FE81883B322248F467471 /* TVExtrasSheet.swift */; };
 		5BBBFB2579C61BF7EC78C860 /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F469D970BDC7A749A0C6485C /* RemoteView.swift */; };
 		5D3C078E981B580F29220FE7 /* AppIconFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */; };
@@ -41,6 +42,7 @@
 		64D0798475E486E165E9E04E /* FireTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E120A197C6E6E6FBD291391E /* FireTVClient.swift */; };
 		64DA3A2CE82A48B22AEC09D9 /* VizioTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2158F6F6E59F3EC4A6EC003 /* VizioTVClient.swift */; };
 		66B774968D91299611DB4042 /* RemoteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D709BCFBD7DD30301B59972 /* RemoteController.swift */; };
+		6A8FC245A5BE97A41DB02208 /* PanasonicVieraClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB57EF3416D8B8BD7A9F8BB /* PanasonicVieraClient.swift */; };
 		6E8B2CAFD8DF751CB8E77D59 /* CompanionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A762752DBEE7002381D3A17 /* CompanionClient.swift */; };
 		6EC55279E6513C2EC831B3F7 /* SamsungTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */; };
 		744CF695450BF045D12D70A6 /* HardwareMediaKeyInterceptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8604B6FED7D14AAD632D7EC /* HardwareMediaKeyInterceptor.swift */; };
@@ -124,6 +126,7 @@
 		797DBC6A4F3A704FDC677F4B /* ADBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ADBClient.swift; sourceTree = "<group>"; };
 		87085FB894F27DC27D1855B8 /* DansTVRemoteiOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = DansTVRemoteiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		97B15C7B4CECE5AF9091D001 /* CredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStore.swift; sourceTree = "<group>"; };
+		9AB57EF3416D8B8BD7A9F8BB /* PanasonicVieraClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanasonicVieraClient.swift; sourceTree = "<group>"; };
 		9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirPlayMRPClient.swift; sourceTree = "<group>"; };
 		AE49F7A32E92BF17BFCD4ACC /* SamsungLegacyClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SamsungLegacyClient.swift; sourceTree = "<group>"; };
 		B14512C214A2DA7997EF1368 /* DansTVRemoteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DansTVRemoteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -231,6 +234,7 @@
 				227859D3702077789C22B0CF /* LGTVClient.swift */,
 				F116A00910169E8CDA453E2F /* MiniProtobuf.swift */,
 				79266FA357297391420201C1 /* OPACK.swift */,
+				9AB57EF3416D8B8BD7A9F8BB /* PanasonicVieraClient.swift */,
 				0A7F6046E8BC2540C02B34D9 /* PhilipsTVClient.swift */,
 				4971BC4B4F2F47437E473716 /* RokuTVClient.swift */,
 				095484EBAC928893B2D0A4A3 /* SamsungEncryptedClient.swift */,
@@ -418,6 +422,7 @@
 				57562D2968E954643BB6AAE8 /* Models.swift in Sources */,
 				9906F1868E975533473E2A61 /* NowPlayingArtworkView.swift in Sources */,
 				9C684F3F77B6DCDE436F0787 /* OPACK.swift in Sources */,
+				5B0A1189B82B9FD1A88DF125 /* PanasonicVieraClient.swift in Sources */,
 				05CDA60F2732A5E8908B69DD /* PhilipsTVClient.swift in Sources */,
 				91BE3593CB2AFD480A38B30A /* PlatformCompat.swift in Sources */,
 				66B774968D91299611DB4042 /* RemoteController.swift in Sources */,
@@ -460,6 +465,7 @@
 				B9C45C7FE73422753F7283ED /* Models.swift in Sources */,
 				B040F3369594AB6C080C4FFB /* NowPlayingArtworkView.swift in Sources */,
 				2EC5DB950E262CBC23F1B0F5 /* OPACK.swift in Sources */,
+				6A8FC245A5BE97A41DB02208 /* PanasonicVieraClient.swift in Sources */,
 				17DBD9C567C04831A640CDBD /* PhilipsTVClient.swift in Sources */,
 				262488A1DA64369710790BA6 /* PlatformCompat.swift in Sources */,
 				A6539A287A7BB5C68483FFB4 /* RemoteController.swift in Sources */,

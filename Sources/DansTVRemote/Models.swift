@@ -11,6 +11,7 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
     case sony
     case hisense
     case philips
+    case panasonic
 
     var displayName: String {
         switch self {
@@ -24,6 +25,7 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .sony: return "Sony Bravia"
         case .hisense: return "Hisense VIDAA"
         case .philips: return "Philips TV"
+        case .panasonic: return "Panasonic VIERA"
         }
     }
 
@@ -39,6 +41,7 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .sony: return "Sony"
         case .hisense: return "Hisense"
         case .philips: return "Philips"
+        case .panasonic: return "Panasonic"
         }
     }
 
@@ -54,6 +57,7 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .sony: return "tv.inset.filled"
         case .hisense: return "tv.fill"
         case .philips: return "sparkles.tv"
+        case .panasonic: return "tv.and.mediabox"
         }
     }
 }
@@ -96,6 +100,7 @@ struct TVDevice: Identifiable, Codable, Equatable {
     var sonyPaired: Bool = false
     var hisensePaired: Bool = false
     var philipsPaired: Bool = false
+    var panasonicPaired: Bool = false
     var adbAvailable: Bool = false
     var fireTVUseADB: Bool = false
     var connected: Bool = false
@@ -123,6 +128,8 @@ struct TVDevice: Identifiable, Codable, Equatable {
             return hisensePaired
         case .philips:
             return servicePort == 1925 ? true : philipsPaired
+        case .panasonic:
+            return os.contains("PIN") ? panasonicPaired : true
         }
     }
 
@@ -162,6 +169,10 @@ struct TVDevice: Identifiable, Codable, Equatable {
             return caps
         case .philips:
             var caps: TVCapabilities = [.apps, .inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons]
+            if macAddress != nil { caps.insert(.wakeOnLAN) }
+            return caps
+        case .panasonic:
+            var caps: TVCapabilities = [.inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons]
             if macAddress != nil { caps.insert(.wakeOnLAN) }
             return caps
         }
@@ -212,4 +223,7 @@ struct StoredDeviceCredentials: Codable {
     var philipsUsername: String?
     var philipsPassword: String?
     var philipsMac: String?
+    var panasonicAppId: String?
+    var panasonicEncKey: String?
+    var panasonicMac: String?
 }
