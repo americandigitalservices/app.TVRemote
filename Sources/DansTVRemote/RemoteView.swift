@@ -1800,6 +1800,7 @@ struct RemoteView: View {
         case .vizio: return Color(red: 0.95, green: 0.76, blue: 0.25)
         case .sony: return Color(red: 0.58, green: 0.68, blue: 0.98)
         case .hisense: return Color(red: 0.00, green: 0.72, blue: 0.68)
+        case .philips: return Color(red: 0.28, green: 0.56, blue: 0.98)
         }
     }
 
@@ -2036,6 +2037,25 @@ struct RemoteView: View {
                                     .font(.caption2)
                                 } else {
                                     Text("4-digit PIN pairing")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            case .philips:
+                                if device.servicePort == 1925 {
+                                    Label("Instant Control (HTTP)", systemImage: "bolt.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                } else if device.philipsPaired {
+                                    Label("Paired", systemImage: "checkmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundColor(.green.opacity(0.9))
+                                    Button("Unpair") {
+                                        Task { await controller.unpair(device: device) }
+                                    }
+                                    .platformLinkButton(color: .red)
+                                    .font(.caption2)
+                                } else {
+                                    Text("4-digit PIN pairing (JointSpace v6)")
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                 }

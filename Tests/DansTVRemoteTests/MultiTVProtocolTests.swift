@@ -711,4 +711,46 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertEqual(HisenseVIDAAClient.mapCommandToKey("volume_up"), "KEY_VOLUMEUP")
         XCTAssertEqual(HisenseVIDAAClient.mapCommandToKey("input_source"), "KEY_SOURCE")
     }
+
+    // MARK: - Philips JointSpace (Saphi :1925 & Android/Titan OS :1926)
+
+    func testPhilipsJointSpaceSystemDigestAndPairingCrypto() throws {
+        let titanJSON = """
+        {
+          "name": "Lounge Philips OLED",
+          "model": "55OLED809",
+          "serialnumber": "PH998877",
+          "os_type": "Linux",
+          "api_version": {"major": 6, "minor": 4, "patch": 0},
+          "featuring": {"systemfeatures": {"secured_transport": "true", "pairing_type": "digest_auth_pairing"}}
+        }
+        """
+        let info = try XCTUnwrap(PhilipsTVClient.parseSystemJSON(Data(titanJSON.utf8), host: "192.168.1.81", probedPort: 1926, fallbackVersion: 6))
+        XCTAssertEqual(info.name, "Lounge Philips OLED")
+        XCTAssertEqual(info.port, 1926)
+        XCTAssertTrue(info.requiresPairing)
+        XCTAssertTrue(info.os.contains("Titan"))
+
+        let sig = try XCTUnwrap(PhilipsTVClient.computePairingSignature(timestamp: 1234567890, pin: "4321"))
+        XCTAssertEqual(Data(base64Encoded: sig)?.count, 20) // SHA-1 HMAC = 20 bytes
+
+        let challenge = #"Digest realm="Philips TV", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", qop="auth", opaque="5ccc069c403ebaf9f0171e9517f40e41""#
+        let authHeader = try XCTUnwrap(PhilipsTVClient.buildDigestAuthorizationHeader(
+            wwwAuthenticate: challenge,
+            username: "danstv_1234",
+            password: "secret_key",
+            method: "POST",
+            uri: "/6/input/key",
+            cnonce: "0a4f113b"
+        ))
+        XCTAssertTrue(authHeader.hasPrefix("Digest "))
+        XCTAssertTrue(authHeader.contains(#"username="danstv_1234""#))
+        XCTAssertTrue(authHeader.contains(#"realm="Philips TV""#))
+        XCTAssertTrue(authHeader.contains("qop=auth"))
+
+        XCTAssertEqual(PhilipsTVClient.mapCommandToKey("select"), "Confirm")
+        XCTAssertEqual(PhilipsTVClient.mapCommandToKey("guide"), "TVGuide")
+        let appsJSON = #"{"applications":[{"id":"com.netflix.ninja","label":"Netflix"},{"id":"com.google.android.youtube.tv","label":"YouTube"}]}"#
+        XCTAssertEqual(PhilipsTVClient.parseApplicationsJSON(Data(appsJSON.utf8)).map(\.name), ["Netflix", "YouTube"])
+    }
 }

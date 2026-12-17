@@ -44,10 +44,11 @@ enum PairingTarget: Equatable {
     case vizioPin
     case sonyPin
     case hisensePin
+    case philipsPin
 
     var requiresPinInput: Bool {
         switch self {
-        case .companion, .airplay, .samsungPin, .fireTVPin, .lgNetCastPin, .androidTVPin, .vizioPin, .sonyPin, .hisensePin: return true
+        case .companion, .airplay, .samsungPin, .fireTVPin, .lgNetCastPin, .androidTVPin, .vizioPin, .sonyPin, .hisensePin, .philipsPin: return true
         case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB: return false
         }
     }
@@ -79,6 +80,7 @@ enum PairingTarget: Equatable {
         case .vizioPin: return "tv.and.mediabox.fill"
         case .sonyPin: return "tv.inset.filled"
         case .hisensePin: return "tv.fill"
+        case .philipsPin: return "sparkles.tv"
         }
     }
 
@@ -97,6 +99,7 @@ enum PairingTarget: Equatable {
         case .vizioPin: return "Pair Vizio SmartCast TV"
         case .sonyPin: return "Pair Sony Bravia TV"
         case .hisensePin: return "Pair Hisense VIDAA TV"
+        case .philipsPin: return "Pair Philips TV"
         }
     }
 
@@ -128,6 +131,8 @@ enum PairingTarget: Equatable {
             return "Enter the 4-digit PIN displayed on your Sony Bravia TV (or your TV's Pre-Shared Key)."
         case .hisensePin:
             return "Enter the 4-digit PIN displayed on your Hisense VIDAA TV screen."
+        case .philipsPin:
+            return "Enter the 4-digit PIN displayed on your Philips TV screen."
         }
     }
 }
@@ -185,6 +190,7 @@ final class RemoteController: ObservableObject {
     private var vizioClient: VizioTVClient?
     private var sonyClient: SonyBraviaClient?
     private var hisenseClient: HisenseVIDAAClient?
+    private var philipsClient: PhilipsTVClient?
 
     // In-progress pairing clients
     private var pairingCompanionClient: CompanionClient?
@@ -199,6 +205,7 @@ final class RemoteController: ObservableObject {
     private var pairingVizioClient: VizioTVClient?
     private var pairingSonyClient: SonyBraviaClient?
     private var pairingHisenseClient: HisenseVIDAAClient?
+    private var pairingPhilipsClient: PhilipsTVClient?
 
     private var nowPlayingTicker: Task<Void, Never>?
     private var isReconnectingCompanion = false
@@ -293,6 +300,7 @@ final class RemoteController: ObservableObject {
         vizioClient = nil
         sonyClient = nil
         hisenseClient = nil
+        philipsClient = nil
         Task {
             await comp?.disconnect()
             await ap?.disconnect()
@@ -540,7 +548,7 @@ final class RemoteController: ObservableObject {
                 companionPort: ep.companionPort,
                 airplayPort: ep.airplayPort,
                 servicePort: ep.servicePort,
-                macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.fireTVMac ?? stored?.lgMac ?? stored?.sonyMac ?? stored?.hisenseMac,
+                macAddress: ep.macAddress ?? stored?.samsungMac ?? stored?.fireTVMac ?? stored?.lgMac ?? stored?.sonyMac ?? stored?.hisenseMac ?? stored?.philipsMac,
                 companionPaired: stored?.companion != nil,
                 airplayPaired: stored?.airplay != nil,
                 samsungTokenSaved: ep.servicePort == 8000 ? SamsungEncryptedClient.isEncryptedToken(stored?.samsungToken) : (stored?.samsungToken != nil),
@@ -550,6 +558,7 @@ final class RemoteController: ObservableObject {
                 vizioTokenSaved: stored?.vizioAuthToken != nil,
                 sonyPaired: (stored?.sonyCookie != nil || stored?.sonyPSK != nil),
                 hisensePaired: stored?.hisenseClientId != nil,
+                philipsPaired: (stored?.philipsUsername != nil && stored?.philipsPassword != nil),
                 adbAvailable: ep.adbAvailable,
                 fireTVUseADB: defaultFireADB,
                 connected: connectedDevice?.id == ep.deviceId
@@ -594,6 +603,12 @@ final class RemoteController: ObservableObject {
                 resolvedTarget = .sonyPin
             case .hisense:
                 resolvedTarget = .hisensePin
+            case .philips:
+                if device.servicePort == 1925 {
+                    await connect(device: device)
+                    return
+                }
+                resolvedTarget = .philipsPin
             }
         }
 
@@ -651,6 +666,10 @@ final class RemoteController: ObservableObject {
                 let client = HisenseVIDAAClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 36669)
                 try await client.startPairing()
                 pairingHisenseClient = client
+            case .philipsPin:
+                let client = PhilipsTVClient(host: device.address, port: device.servicePort > 0 ? device.servicePort : 1926, apiVersion: 6)
+                try await client.startPairing()
+                pairingPhilipsClient = client
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -948,6 +967,23 @@ final class RemoteController: ObservableObject {
                 statusMessage = "Paired with \(device.name)"
                 await finalizeHisenseConnection(client: client, device: device)
 
+            case .philipsPin:
+                guard let client = pairingPhilipsClient else { return }
+                let (user, pass) = try await client.finishPairing(pin: pin)
+                pairingPhilipsClient = nil
+                var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+                stored.platform = .philips
+                stored.philipsUsername = user
+                stored.philipsPassword = pass
+                if let mac = device.macAddress { stored.philipsMac = mac }
+                store.setCredentials(stored, for: device.id)
+                refreshDeviceFlags()
+
+                isPairingInProgress = false
+                pairingDevice = nil
+                statusMessage = "Paired with \(device.name)"
+                await finalizePhilipsConnection(client: client, device: device)
+
             case .samsungAllow, .fireTVADB, .lgAccept, .androidTVADB:
                 break
             }
@@ -979,6 +1015,7 @@ final class RemoteController: ObservableObject {
         pairingVizioClient = nil
         pairingSonyClient = nil
         pairingHisenseClient = nil
+        pairingPhilipsClient = nil
         Task {
             await comp?.disconnect()
             await ap?.disconnect()
@@ -1035,6 +1072,7 @@ final class RemoteController: ObservableObject {
             copy.vizioTokenSaved = stored?.vizioAuthToken != nil
             copy.sonyPaired = (stored?.sonyCookie != nil || stored?.sonyPSK != nil)
             copy.hisensePaired = stored?.hisenseClientId != nil
+            copy.philipsPaired = (stored?.philipsUsername != nil && stored?.philipsPassword != nil)
             if let adbPref = stored?.fireTVUseADB {
                 copy.fireTVUseADB = adbPref
             }
@@ -1072,6 +1110,8 @@ final class RemoteController: ObservableObject {
             await connectSony(device: device)
         case .hisense:
             await connectHisense(device: device)
+        case .philips:
+            await connectPhilips(device: device)
         }
     }
 
@@ -1442,6 +1482,34 @@ final class RemoteController: ObservableObject {
         Task { await fetchApps() }
     }
 
+    private func connectPhilips(device: TVDevice) async {
+        let port: UInt16 = device.servicePort > 0 ? device.servicePort : 1926
+        let stored = store.credentials(for: device.id)
+        if port == 1926 {
+            guard let user = stored?.philipsUsername, let pass = stored?.philipsPassword else {
+                await startPairing(device: device, target: .philipsPin)
+                return
+            }
+            let client = PhilipsTVClient(host: device.address, port: 1926, apiVersion: 6)
+            await client.configureCredentials(username: user, password: pass)
+            await finalizePhilipsConnection(client: client, device: device)
+        } else {
+            let apiVer = device.os.localizedCaseInsensitiveContains("v6") ? 6 : 1
+            let client = PhilipsTVClient(host: device.address, port: port, apiVersion: apiVer)
+            await finalizePhilipsConnection(client: client, device: device)
+        }
+    }
+
+    private func finalizePhilipsConnection(client: PhilipsTVClient, device: TVDevice) async {
+        await disconnect()
+        self.philipsClient = client
+        self.connectedDevice = device
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        refreshDeviceFlags()
+        statusMessage = "Connected to \(device.name)"
+        Task { await fetchApps() }
+    }
+
     private func connectHisense(device: TVDevice) async {
         let stored = store.credentials(for: device.id)
         guard let cid = stored?.hisenseClientId else {
@@ -1626,6 +1694,7 @@ final class RemoteController: ObservableObject {
         vizioClient = nil
         sonyClient = nil
         hisenseClient = nil
+        philipsClient = nil
         connectedDevice = nil
         isDemoMode = false
         isAirPlayConnected = false
@@ -2179,6 +2248,25 @@ final class RemoteController: ObservableObject {
                     }
                 }
             }
+
+        case .philips:
+            if action == "turn_on" {
+                if let mac = device.macAddress ?? store.credentials(for: device.id)?.philipsMac {
+                    SamsungTVClient.sendWakeOnLAN(macAddress: mac, host: device.address)
+                    statusMessage = "Sent Wake-on-LAN to \(device.name)"
+                }
+            }
+            Task {
+                guard let ph = philipsClient else { return }
+                do {
+                    try await ph.sendCommand(action)
+                    if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                } catch {
+                    if action != "turn_on" {
+                        errorMessage = "Philips command failed: \(error.localizedDescription)"
+                    }
+                }
+            }
         }
     }
 
@@ -2626,7 +2714,7 @@ final class RemoteController: ObservableObject {
                     for _ in 0..<removedCount { try? await andr.sendBackspace() }
                 }
             }
-        case .vizio, .sony, .hisense:
+        case .vizio, .sony, .hisense, .philips:
             liveTextLastSent = newText
         }
     }
@@ -2682,7 +2770,7 @@ final class RemoteController: ObservableObject {
                 for _ in 0..<max(prevLen, 1) { try? await andr.sendBackspace() }
                 statusMessage = "Cleared text"
             }
-        case .vizio, .sony, .hisense:
+        case .vizio, .sony, .hisense, .philips:
             statusMessage = "Cleared text"
         }
     }
@@ -2729,6 +2817,9 @@ final class RemoteController: ObservableObject {
             list = await sony.fetchApps()
         case .hisense:
             list = HisenseVIDAAClient.curatedApps
+        case .philips:
+            guard let ph = philipsClient else { return }
+            list = await ph.fetchApps()
         }
 
         if let savedOrder = store.appOrder(for: device.id), !savedOrder.isEmpty {
@@ -2811,6 +2902,9 @@ final class RemoteController: ObservableObject {
                 case .hisense:
                     guard let his = hisenseClient else { return }
                     try await his.launchApp(appId: app.id)
+                case .philips:
+                    guard let ph = philipsClient else { return }
+                    try await ph.launchApp(appId: app.id)
                 }
                 statusMessage = "Launched \(app.name)"
             } catch {

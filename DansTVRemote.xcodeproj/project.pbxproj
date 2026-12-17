@@ -11,8 +11,10 @@
 		020B16A8E1FD6BCA69F15CC5 /* AirPlayMRPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */; };
 		03652ACB5F151563177BBB95 /* SamsungTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFDF3F49E9AB7F0917B7C2A1 /* SamsungTVClient.swift */; };
 		043DDF52AE6278C7AE8B3711 /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D9C6B595CCE59C31C14E78 /* AppLog.swift */; };
+		05CDA60F2732A5E8908B69DD /* PhilipsTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7F6046E8BC2540C02B34D9 /* PhilipsTVClient.swift */; };
 		0C636C2635B53D0A2B1FBFE6 /* HisenseVIDAAClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73186A3DC87809A195D461F8 /* HisenseVIDAAClient.swift */; };
 		145515F1BAE132A3421B959C /* DansTVRemoteiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C801F1341F3302BBB7529D37 /* DansTVRemoteiOSApp.swift */; };
+		17DBD9C567C04831A640CDBD /* PhilipsTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7F6046E8BC2540C02B34D9 /* PhilipsTVClient.swift */; };
 		1912AD3DA780E9EB399D3339 /* CredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97B15C7B4CECE5AF9091D001 /* CredentialStore.swift */; };
 		1E3BD6CDB00187FD2203F681 /* AirPlayMRPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */; };
 		262488A1DA64369710790BA6 /* PlatformCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322AFAA900F146C6D3CA4410 /* PlatformCompat.swift */; };
@@ -95,6 +97,7 @@
 
 /* Begin PBXFileReference section */
 		095484EBAC928893B2D0A4A3 /* SamsungEncryptedClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SamsungEncryptedClient.swift; sourceTree = "<group>"; };
+		0A7F6046E8BC2540C02B34D9 /* PhilipsTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhilipsTVClient.swift; sourceTree = "<group>"; };
 		0D709BCFBD7DD30301B59972 /* RemoteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteController.swift; sourceTree = "<group>"; };
 		0ED2999024A52AF65BAB04BA /* RemoteControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteControls.swift; sourceTree = "<group>"; };
 		11193A3141743CF7345F2F66 /* RemoteWindowBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteWindowBridge.swift; sourceTree = "<group>"; };
@@ -228,6 +231,7 @@
 				227859D3702077789C22B0CF /* LGTVClient.swift */,
 				F116A00910169E8CDA453E2F /* MiniProtobuf.swift */,
 				79266FA357297391420201C1 /* OPACK.swift */,
+				0A7F6046E8BC2540C02B34D9 /* PhilipsTVClient.swift */,
 				4971BC4B4F2F47437E473716 /* RokuTVClient.swift */,
 				095484EBAC928893B2D0A4A3 /* SamsungEncryptedClient.swift */,
 				AE49F7A32E92BF17BFCD4ACC /* SamsungLegacyClient.swift */,
@@ -414,6 +418,7 @@
 				57562D2968E954643BB6AAE8 /* Models.swift in Sources */,
 				9906F1868E975533473E2A61 /* NowPlayingArtworkView.swift in Sources */,
 				9C684F3F77B6DCDE436F0787 /* OPACK.swift in Sources */,
+				05CDA60F2732A5E8908B69DD /* PhilipsTVClient.swift in Sources */,
 				91BE3593CB2AFD480A38B30A /* PlatformCompat.swift in Sources */,
 				66B774968D91299611DB4042 /* RemoteController.swift in Sources */,
 				3702B568A3BED51CEE641DB7 /* RemoteControls.swift in Sources */,
@@ -455,6 +460,7 @@
 				B9C45C7FE73422753F7283ED /* Models.swift in Sources */,
 				B040F3369594AB6C080C4FFB /* NowPlayingArtworkView.swift in Sources */,
 				2EC5DB950E262CBC23F1B0F5 /* OPACK.swift in Sources */,
+				17DBD9C567C04831A640CDBD /* PhilipsTVClient.swift in Sources */,
 				262488A1DA64369710790BA6 /* PlatformCompat.swift in Sources */,
 				A6539A287A7BB5C68483FFB4 /* RemoteController.swift in Sources */,
 				3F96C57B62A87C2A5789D9B4 /* RemoteControls.swift in Sources */,
