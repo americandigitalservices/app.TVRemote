@@ -40,7 +40,7 @@
 		<string>_hisense._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Dan's TV Remote needs local network access to discover and control Apple TV, Samsung, LG, Roku, Fire TV, Google TV, Vizio, and Sony TVs on your Wi-Fi.</string>
+	<string>Dan's TV Remote needs local network access to discover and control smart TVs on your Wi-Fi (Apple TV, Samsung, LG, Roku, Fire TV, Google TV, Vizio, Sony, Hisense, Philips, Panasonic, Vestel, and Sharp).</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
