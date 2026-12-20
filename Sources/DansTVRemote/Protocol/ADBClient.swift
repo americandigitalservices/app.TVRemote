@@ -256,14 +256,95 @@ actor ADBClient {
         self.port = port
     }
 
-    static func probePort(host: String, port: UInt16 = 5555, timeoutSeconds: TimeInterval = 0.8) async -> Bool {
+    /// Validates that a raw 24-byte response begins with a genuine ADB `AUTH` or `CNXN` packet header
+    /// (including `magic == command ^ 0xFFFFFFFF`), rejecting non-ADB services like PTZ cameras on port 5555.
+    static func isValidADBProbeResponse(_ data: Data) -> Bool {
+        guard let header = ADBPacket.parseHeader(data) else { return false }
+        return header.command == ADBCommand.auth.rawValue
+            || header.command == ADBCommand.cnxn.rawValue
+    }
+
+    /// Verifies that `host:port` speaks the real ADB protocol by sending a read-only `CNXN` header
+    /// and checking for a valid 24-byte ADB `AUTH` or `CNXN` reply (never sends an RSA public key,
+    /// so it never triggers an on-screen authorization dialog on real Fire TVs / Android TVs).
+    static func probePort(host: String, port: UInt16 = 5555, timeoutSeconds: TimeInterval = 1.0) async -> Bool {
+        final class ProbeState: @unchecked Sendable {
+            private let lock = NSLock()
+            private var buffer = Data()
+            private var result: Bool?
+            private var continuation: CheckedContinuation<Bool, Never>?
+
+            func setContinuation(_ cont: CheckedContinuation<Bool, Never>) {
+                let immediate: Bool? = lock.withLock {
+                    if let r = result {
+                        return r
+                    }
+                    continuation = cont
+                    return nil
+                }
+                if let immediate {
+                    cont.resume(returning: immediate)
+                }
+            }
+
+            func appendAndEvaluate(_ chunk: Data) -> Bool? {
+                lock.withLock {
+                    guard result == nil else { return nil }
+                    buffer.append(chunk)
+                    if buffer.count >= 24 {
+                        return ADBClient.isValidADBProbeResponse(buffer)
+                    }
+                    return nil
+                }
+            }
+
+            func finish(_ verdict: Bool) {
+                let cont: CheckedContinuation<Bool, Never>? = lock.withLock {
+                    guard result == nil else { return nil }
+                    result = verdict
+                    let c = continuation
+                    continuation = nil
+                    return c
+                }
+                cont?.resume(returning: verdict)
+            }
+        }
+
         let conn = TCPConnection(host: host, port: port, label: "adb-probe")
+        let state = ProbeState()
         defer { conn.close() }
+
+        conn.setHandlers(
+            onData: { chunk in
+                if let verdict = state.appendAndEvaluate(chunk) {
+                    state.finish(verdict)
+                }
+            },
+            onClosed: { _ in
+                state.finish(false)
+            }
+        )
+
         do {
-            try await conn.connect(timeoutSeconds: timeoutSeconds)
-            return true
+            try await conn.connect(timeoutSeconds: min(0.8, timeoutSeconds))
+            let cnxn = ADBPacket(
+                command: ADBCommand.cnxn.rawValue,
+                arg0: 0x0100_0000,
+                arg1: 262_144,
+                payload: Data("host::DansTVRemote\0".utf8)
+            )
+            try await conn.send(cnxn.serialize())
         } catch {
             return false
+        }
+
+        let timeoutNs = UInt64(max(0.3, timeoutSeconds) * 1_000_000_000)
+        return await withCheckedContinuation { cont in
+            state.setContinuation(cont)
+            Task {
+                try? await Task.sleep(nanoseconds: timeoutNs)
+                state.finish(false)
+            }
         }
     }
 

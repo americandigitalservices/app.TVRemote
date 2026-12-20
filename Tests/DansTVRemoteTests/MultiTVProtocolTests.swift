@@ -400,6 +400,82 @@ final class MultiTVProtocolTests: XCTestCase {
 
     // MARK: - Fire TV & ADB
 
+    func testADBProbeRejectsNonADBServiceAndAcceptsValidADBHandshake() async throws {
+        // Pure 24-byte ADB header validation
+        let authPkt = ADBPacket(command: ADBCommand.auth.rawValue, arg0: 1, arg1: 0, payload: Data(repeating: 0xAA, count: 20))
+        let cnxnPkt = ADBPacket(command: ADBCommand.cnxn.rawValue, arg0: 0x0100_0000, arg1: 262_144, payload: Data("device::model=FireTV\0".utf8))
+        let okayPkt = ADBPacket(command: ADBCommand.okay.rawValue, arg0: 1, arg1: 1, payload: Data())
+
+        XCTAssertTrue(ADBClient.isValidADBProbeResponse(authPkt.serialize()))
+        XCTAssertTrue(ADBClient.isValidADBProbeResponse(cnxnPkt.serialize()))
+        XCTAssertFalse(ADBClient.isValidADBProbeResponse(okayPkt.serialize()))
+        XCTAssertFalse(ADBClient.isValidADBProbeResponse(Data("HTTP/1.1 400 Bad Request\r\n\r\n".utf8)))
+        XCTAssertFalse(ADBClient.isValidADBProbeResponse(Data(repeating: 0x90, count: 32))) // VISCA / PTZ camera bytes
+        XCTAssertFalse(ADBClient.isValidADBProbeResponse(Data(repeating: 0x00, count: 12)))
+
+        // Helper to spin up a loopback mock server on 127.0.0.1
+        func startMockServer(reply: Data?) async throws -> (NWListener, UInt16) {
+            final class ResumeFlag: @unchecked Sendable {
+                private let lock = NSLock()
+                private var resumed = false
+                func claim() -> Bool {
+                    lock.withLock {
+                        guard !resumed else { return false }
+                        resumed = true
+                        return true
+                    }
+                }
+            }
+            let queue = DispatchQueue(label: "com.danstvremote.test.adb-probe.\(UUID().uuidString)")
+            let listener = try NWListener(using: .tcp, on: .any)
+            let flag = ResumeFlag()
+            let port: UInt16 = try await withCheckedThrowingContinuation { cont in
+                listener.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        if let p = listener.port?.rawValue, flag.claim() {
+                            cont.resume(returning: p)
+                        }
+                    case .failed(let err):
+                        if flag.claim() { cont.resume(throwing: err) }
+                    default:
+                        break
+                    }
+                }
+                listener.newConnectionHandler = { conn in
+                    conn.start(queue: queue)
+                    conn.receive(minimumIncompleteLength: 1, maximumLength: 1024) { _, _, _, _ in
+                        if let reply {
+                            conn.send(content: reply, completion: .contentProcessed { _ in
+                                conn.cancel()
+                            })
+                        }
+                    }
+                }
+                listener.start(queue: queue)
+            }
+            return (listener, port)
+        }
+
+        // 1. Non-ADB device on port 5555 (e.g. PTZ camera replying with non-ADB bytes) -> rejected
+        let (cameraServer, cameraPort) = try await startMockServer(reply: Data("RTSP/1.0 400 Bad Request\r\n\r\n".utf8))
+        defer { cameraServer.cancel() }
+        let cameraMatched = await ADBClient.probePort(host: "127.0.0.1", port: cameraPort, timeoutSeconds: 0.8)
+        XCTAssertFalse(cameraMatched)
+
+        // 2. Silent non-ADB TCP listener on port 5555 -> rejected on timeout
+        let (silentServer, silentPort) = try await startMockServer(reply: nil)
+        defer { silentServer.cancel() }
+        let silentMatched = await ADBClient.probePort(host: "127.0.0.1", port: silentPort, timeoutSeconds: 0.4)
+        XCTAssertFalse(silentMatched)
+
+        // 3. Genuine ADB daemon replying with AUTH token packet -> accepted
+        let (adbServer, adbPort) = try await startMockServer(reply: authPkt.serialize())
+        defer { adbServer.cancel() }
+        let adbMatched = await ADBClient.probePort(host: "127.0.0.1", port: adbPort, timeoutSeconds: 0.8)
+        XCTAssertTrue(adbMatched)
+    }
+
     func testADBPacketFramingAndRSAKeyGeneration() async throws {
         let payload = Data("host::DansTVRemote\0".utf8)
         let pkt = ADBPacket(command: ADBCommand.cnxn.rawValue, arg0: 0x0100_0000, arg1: 262_144, payload: payload)
