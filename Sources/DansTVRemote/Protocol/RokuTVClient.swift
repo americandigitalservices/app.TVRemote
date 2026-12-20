@@ -1,6 +1,30 @@
 import Foundation
+import CryptoKit
 
-// MARK: - Roku Models
+// MARK: - Roku Errors & Models
+
+enum RokuTVError: LocalizedError, Equatable {
+    case limitedMode
+    case authenticationFailed(String)
+    case commandFailed(String)
+    case httpError(Int)
+    case notConnected
+
+    var errorDescription: String? {
+        switch self {
+        case .limitedMode:
+            return "Roku is in Limited Mode. On your Roku, open Settings → System → Advanced system settings → Control by mobile apps → Network access → Enabled."
+        case .authenticationFailed(let reason):
+            return "Roku ECP-2 authentication failed: \(reason)"
+        case .commandFailed(let reason):
+            return "Roku command failed: \(reason)"
+        case .httpError(let status):
+            return "Roku ECP returned HTTP \(status)."
+        case .notConnected:
+            return "Not connected to Roku."
+        }
+    }
+}
 
 struct RokuDeviceInfo: Equatable {
     let id: String
@@ -8,6 +32,7 @@ struct RokuDeviceInfo: Equatable {
     let modelName: String
     let softwareVersion: String
     let isTV: Bool
+    let ecpMode: String?
 }
 
 struct RokuMediaState: Equatable {
@@ -142,25 +167,102 @@ private final class RokuMediaPlayerXMLParser: NSObject, XMLParserDelegate {
     }
 }
 
-// MARK: - Roku ECP Client
+// MARK: - Roku ECP / ECP-2 Client
 
 actor RokuTVClient {
     let host: String
     let port: UInt16
 
-    private let session: URLSession
+    private let httpSession: URLSession
+    private let wsSession: URLSession
+
+    private var wsTask: URLSessionWebSocketTask?
+    private var receiveTask: Task<Void, Never>?
+    private var isECP2Authenticated = false
+    private var connectTask: Task<Void, Error>?
+    private var nextRequestId = 1
+    private var pendingResponses: [String: CheckedContinuation<[String: String], Error>] = [:]
+
+    /// Roku's official ECP-2 challenge-response key seed.
+    private static let ecp2KeySeed = "95E610D0-7C29-44EF-FB0F-97F1FCE4C297"
 
     init(host: String, port: UInt16 = 8060) {
         self.host = host
         self.port = port
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 3.0
-        config.timeoutIntervalForResource = 5.0
-        self.session = URLSession(configuration: config)
+
+        let httpConfig = URLSessionConfiguration.ephemeral
+        httpConfig.timeoutIntervalForRequest = 3.0
+        httpConfig.timeoutIntervalForResource = 5.0
+        self.httpSession = URLSession(configuration: httpConfig)
+
+        let wsConfig = URLSessionConfiguration.ephemeral
+        wsConfig.timeoutIntervalForRequest = 8.0
+        wsConfig.timeoutIntervalForResource = 0
+        self.wsSession = URLSession(configuration: wsConfig)
     }
 
     deinit {
-        session.invalidateAndCancel()
+        receiveTask?.cancel()
+        wsTask?.cancel(with: .goingAway, reason: nil)
+        httpSession.invalidateAndCancel()
+        wsSession.invalidateAndCancel()
+    }
+
+    // MARK: - ECP-2 Auth & Payload Helpers (Internal for Unit Tests)
+
+    static func ecp2TransformKey(_ seed: String = ecp2KeySeed) -> String {
+        let hexDigits = Array("0123456789ABCDEF")
+        var out = ""
+        out.reserveCapacity(seed.count)
+        for ch in seed {
+            if let val = Int(String(ch), radix: 16) {
+                let transformed = (15 - val + 9) & 15
+                out.append(hexDigits[transformed])
+            } else {
+                out.append(ch)
+            }
+        }
+        return out
+    }
+
+    static func ecp2AuthResponse(forChallenge challenge: String) -> String {
+        let input = challenge + ecp2TransformKey()
+        let digest = Insecure.SHA1.hash(data: Data(input.utf8))
+        return Data(digest).base64EncodedString()
+    }
+
+    static func ecp2CommandJSON(
+        request: String,
+        requestId: String,
+        parameters: [String: String] = [:]
+    ) -> String? {
+        var dict: [String: String] = [
+            "request": request,
+            "request-id": requestId,
+        ]
+        for (k, v) in parameters {
+            dict[k] = v
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]) else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func parseECP2Message(_ text: String) -> [String: String] {
+        guard let data = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return [:]
+        }
+        var out: [String: String] = [:]
+        for (k, v) in obj {
+            if let s = v as? String {
+                out[k] = s
+            } else if let n = v as? NSNumber {
+                out[k] = n.stringValue
+            }
+        }
+        return out
     }
 
     // MARK: - XML Parsing (Internal for Unit Tests)
@@ -182,12 +284,14 @@ actor RokuTVClient {
         let model = map["friendly-model-name"] ?? map["model-name"] ?? "Roku"
         let version = map["software-version"] ?? ""
         let isTV = map["is-tv"]?.lowercased() == "true"
+        let ecpMode = map["ecp-setting-mode"]?.lowercased()
         return RokuDeviceInfo(
             id: udn,
             name: name,
             modelName: model,
             softwareVersion: version.isEmpty ? "Roku OS" : "Roku OS \(version)",
-            isTV: isTV
+            isTV: isTV,
+            ecpMode: ecpMode
         )
     }
 
@@ -243,6 +347,261 @@ actor RokuTVClient {
         }
     }
 
+    // MARK: - Connection Lifecycle (ECP-2 WebSocket)
+
+    func connect() async throws {
+        try await ensureECP2Connected()
+    }
+
+    func disconnect() {
+        connectTask?.cancel()
+        connectTask = nil
+        resetWebSocket(error: RokuTVError.notConnected)
+    }
+
+    private func ensureECP2Connected() async throws {
+        if isECP2Authenticated, wsTask != nil {
+            return
+        }
+        if let existing = connectTask {
+            try await existing.value
+            return
+        }
+        let task = Task<Void, Error> {
+            try await performECP2Handshake()
+        }
+        connectTask = task
+        do {
+            try await task.value
+            connectTask = nil
+        } catch {
+            connectTask = nil
+            throw error
+        }
+    }
+
+    private func performECP2Handshake() async throws {
+        resetWebSocket(error: RokuTVError.notConnected)
+
+        guard let url = URL(string: "ws://\(host):\(port)/ecp-session") else {
+            throw RokuTVError.authenticationFailed("Invalid WebSocket URL")
+        }
+        var request = URLRequest(url: url)
+        request.setValue("ecp-2", forHTTPHeaderField: "Sec-WebSocket-Protocol")
+        request.setValue("Android", forHTTPHeaderField: "Origin")
+        request.timeoutInterval = 3.5
+
+        let task = wsSession.webSocketTask(with: request)
+        self.wsTask = task
+        task.resume()
+
+        // Guard handshake with a 3.5s timeout so unresponsive devices fail fast
+        let timeoutTask = Task {
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if !Task.isCancelled {
+                task.cancel(with: .goingAway, reason: nil)
+            }
+        }
+        defer { timeoutTask.cancel() }
+
+        do {
+            // 1. Wait for "notify": "authenticate" challenge from Roku
+            var challenge: String?
+            for _ in 0..<4 {
+                let text = try await receiveText(from: task)
+                let msg = Self.parseECP2Message(text)
+                if msg["notify"] == "authenticate", let c = msg["param-challenge"], !c.isEmpty {
+                    challenge = c
+                    break
+                }
+            }
+            guard let challenge else {
+                throw RokuTVError.authenticationFailed("Missing authentication challenge")
+            }
+
+            // 2. Send SHA-1 challenge response
+            let responseHash = Self.ecp2AuthResponse(forChallenge: challenge)
+            guard let authJSON = Self.ecp2CommandJSON(
+                request: "authenticate",
+                requestId: "0",
+                parameters: [
+                    "param-response": responseHash,
+                    "param-client-friendly-name": "Dan's TV Remote",
+                    "param-has-microphone": "false",
+                ]
+            ) else {
+                throw RokuTVError.authenticationFailed("Failed to serialize auth request")
+            }
+            try await task.send(.string(authJSON))
+
+            // 3. Await "response": "authenticate" with status 200
+            var authOK = false
+            var authReason = "Rejected"
+            for _ in 0..<4 {
+                let text = try await receiveText(from: task)
+                let msg = Self.parseECP2Message(text)
+                if msg["response"] == "authenticate" || msg["response-id"] == "0" {
+                    let status = msg["status"] ?? ""
+                    if status == "200" {
+                        authOK = true
+                    } else {
+                        authReason = "\(status) \(msg["status-msg"] ?? "")".trimmingCharacters(in: .whitespaces)
+                    }
+                    break
+                }
+            }
+            guard authOK else {
+                throw RokuTVError.authenticationFailed(authReason)
+            }
+
+            self.isECP2Authenticated = true
+            self.startReceiveLoop(for: task)
+            AppLog.roku.info("Roku ECP-2 WebSocket authenticated on \(self.host, privacy: .public):\(self.port)")
+        } catch {
+            if self.wsTask === task {
+                resetWebSocket(error: error)
+            } else {
+                task.cancel(with: .goingAway, reason: nil)
+            }
+            throw error
+        }
+    }
+
+    private func receiveText(from task: URLSessionWebSocketTask) async throws -> String {
+        let message = try await task.receive()
+        switch message {
+        case .string(let text):
+            return text
+        case .data(let data):
+            return String(decoding: data, as: UTF8.self)
+        @unknown default:
+            return ""
+        }
+    }
+
+    private func startReceiveLoop(for task: URLSessionWebSocketTask) {
+        receiveTask?.cancel()
+        receiveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let message = try await task.receive()
+                    let text: String
+                    switch message {
+                    case .string(let s): text = s
+                    case .data(let d): text = String(decoding: d, as: UTF8.self)
+                    @unknown default: continue
+                    }
+                    await self?.handleECP2Incoming(text)
+                } catch {
+                    await self?.handleSocketClosed(task: task, error: error)
+                    return
+                }
+            }
+        }
+    }
+
+    private func handleECP2Incoming(_ text: String) {
+        let msg = Self.parseECP2Message(text)
+        if let responseId = msg["response-id"], let cont = pendingResponses.removeValue(forKey: responseId) {
+            cont.resume(returning: msg)
+        }
+    }
+
+    private func handleSocketClosed(task: URLSessionWebSocketTask, error: Error) {
+        guard wsTask === task else { return }
+        AppLog.roku.info("Roku ECP-2 WebSocket closed on \(self.host, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        resetWebSocket(error: error)
+    }
+
+    private func resetWebSocket(error: Error) {
+        receiveTask?.cancel()
+        receiveTask = nil
+        wsTask?.cancel(with: .goingAway, reason: nil)
+        wsTask = nil
+        isECP2Authenticated = false
+        let pending = pendingResponses
+        pendingResponses.removeAll()
+        for (_, cont) in pending {
+            cont.resume(throwing: error)
+        }
+    }
+
+    private func sendECP2Request(_ request: String, parameters: [String: String]) async throws {
+        try await ensureECP2Connected()
+        guard let task = wsTask, isECP2Authenticated else {
+            throw RokuTVError.notConnected
+        }
+
+        let reqId = String(nextRequestId)
+        nextRequestId += 1
+
+        guard let json = Self.ecp2CommandJSON(request: request, requestId: reqId, parameters: parameters) else {
+            throw RokuTVError.commandFailed("Invalid command JSON")
+        }
+
+        var timeoutTask: Task<Void, Never>?
+        defer { timeoutTask?.cancel() }
+
+        let response: [String: String] = try await withCheckedThrowingContinuation { cont in
+            pendingResponses[reqId] = cont
+
+            Task { [weak self] in
+                do {
+                    try await task.send(.string(json))
+                } catch {
+                    await self?.failPending(requestId: reqId, error: error)
+                }
+            }
+
+            timeoutTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled else { return }
+                await self?.failPending(requestId: reqId, error: RokuTVError.commandFailed("Timed out waiting for Roku response"))
+            }
+        }
+
+        let status = response["status"] ?? "200"
+        if !status.hasPrefix("2") {
+            let statusMsg = response["status-msg"] ?? "HTTP \(status)"
+            throw RokuTVError.commandFailed("\(status) \(statusMsg)")
+        }
+    }
+
+    private func failPending(requestId: String, error: Error) {
+        if let cont = pendingResponses.removeValue(forKey: requestId) {
+            cont.resume(throwing: error)
+        }
+    }
+
+    /// Sends a command over authenticated ECP-2 WebSocket (works in Roku OS 14.1+ Limited Mode),
+    /// retrying once on dropped socket, and falls back to classic HTTP ECP on legacy Roku devices.
+    private func sendWithECP2Fallback(
+        ecp2Request: String,
+        ecp2Parameters: [String: String],
+        httpFallbackPath: String
+    ) async throws {
+        let wasConnected = isECP2Authenticated && wsTask != nil
+        do {
+            try await sendECP2Request(ecp2Request, parameters: ecp2Parameters)
+            return
+        } catch {
+            if wasConnected {
+                // Socket may have gone idle/closed by Roku — reconnect once and retry cleanly
+                resetWebSocket(error: error)
+                do {
+                    try await sendECP2Request(ecp2Request, parameters: ecp2Parameters)
+                    return
+                } catch {
+                    AppLog.roku.warning("Roku ECP-2 retry failed (\(error.localizedDescription, privacy: .public)); falling back to HTTP ECP")
+                }
+            } else {
+                AppLog.roku.warning("Roku ECP-2 unavailable (\(error.localizedDescription, privacy: .public)); falling back to HTTP ECP")
+            }
+        }
+
+        try await postPath(httpFallbackPath)
+    }
+
     // MARK: - Control
 
     static func mapCommandToKey(_ command: String) -> String? {
@@ -280,34 +639,54 @@ actor RokuTVClient {
 
     func sendCommand(_ command: String) async throws {
         guard let key = Self.mapCommandToKey(command) else { return }
-        try await postPath("/keypress/\(key)")
+        try await sendWithECP2Fallback(
+            ecp2Request: "key-press",
+            ecp2Parameters: ["param-key": key],
+            httpFallbackPath: "/keypress/\(key)"
+        )
     }
 
     func sendKeyDown(_ command: String) async throws {
         guard let key = Self.mapCommandToKey(command) else { return }
-        try await postPath("/keydown/\(key)")
+        try await sendWithECP2Fallback(
+            ecp2Request: "key-down",
+            ecp2Parameters: ["param-key": key],
+            httpFallbackPath: "/keydown/\(key)"
+        )
     }
 
     func sendKeyUp(_ command: String) async throws {
         guard let key = Self.mapCommandToKey(command) else { return }
-        try await postPath("/keyup/\(key)")
+        try await sendWithECP2Fallback(
+            ecp2Request: "key-up",
+            ecp2Parameters: ["param-key": key],
+            httpFallbackPath: "/keyup/\(key)"
+        )
     }
 
     func sendText(_ text: String) async throws {
         for ch in text {
             let lit = Self.encodeLiteralKey(ch)
-            try await postPath("/keypress/\(lit)")
+            try await sendWithECP2Fallback(
+                ecp2Request: "key-press",
+                ecp2Parameters: ["param-key": lit],
+                httpFallbackPath: "/keypress/\(lit)"
+            )
         }
     }
 
     func sendBackspace() async throws {
-        try await postPath("/keypress/Backspace")
+        try await sendWithECP2Fallback(
+            ecp2Request: "key-press",
+            ecp2Parameters: ["param-key": "Backspace"],
+            httpFallbackPath: "/keypress/Backspace"
+        )
     }
 
     func fetchApps() async -> [TVApp] {
         guard let url = URL(string: "http://\(host):\(port)/query/apps") else { return [] }
         do {
-            let (data, resp) = try await session.data(from: url)
+            let (data, resp) = try await httpSession.data(from: url)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return [] }
             return Self.parseAppsXML(data, host: host, port: port)
         } catch {
@@ -317,7 +696,11 @@ actor RokuTVClient {
     }
 
     func launchApp(appId: String) async throws {
-        try await postPath("/launch/\(appId)")
+        try await sendWithECP2Fallback(
+            ecp2Request: "launch",
+            ecp2Parameters: ["param-channel-id": appId],
+            httpFallbackPath: "/launch/\(appId)"
+        )
     }
 
     func fetchNowPlaying() async -> NowPlayingInfo {
@@ -363,7 +746,7 @@ actor RokuTVClient {
     private func fetchData(path: String) async -> Data? {
         guard let url = URL(string: "http://\(host):\(port)\(path)") else { return nil }
         do {
-            let (data, resp) = try await session.data(from: url)
+            let (data, resp) = try await httpSession.data(from: url)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return nil }
             return data
         } catch {
@@ -375,9 +758,13 @@ actor RokuTVClient {
         guard let url = URL(string: "http://\(host):\(port)\(path)") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        let (_, resp) = try await session.data(for: req)
+        let (_, resp) = try await httpSession.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             AppLog.roku.warning("Roku ECP \(path, privacy: .public) returned HTTP \(http.statusCode)")
+            if http.statusCode == 403 {
+                throw RokuTVError.limitedMode
+            }
+            throw RokuTVError.httpError(http.statusCode)
         }
     }
 }

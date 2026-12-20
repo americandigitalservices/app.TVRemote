@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import Network
 @testable import DansTVRemote
 
 final class MultiTVProtocolTests: XCTestCase {
@@ -159,7 +160,8 @@ final class MultiTVProtocolTests: XCTestCase {
           <vendor-name>Roku</vendor-name>
           <model-name>Roku Ultra</model-name>
           <user-device-name>Living Room Roku</user-device-name>
-          <software-version>13.1.4</software-version>
+          <software-version>16.0.4</software-version>
+          <ecp-setting-mode>limited</ecp-setting-mode>
           <is-tv>false</is-tv>
         </device-info>
         """
@@ -167,7 +169,8 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertEqual(dev.id, "29580000-0000-0000-0000-123456789abc")
         XCTAssertEqual(dev.name, "Living Room Roku")
         XCTAssertEqual(dev.modelName, "Roku Ultra")
-        XCTAssertEqual(dev.softwareVersion, "Roku OS 13.1.4")
+        XCTAssertEqual(dev.softwareVersion, "Roku OS 16.0.4")
+        XCTAssertEqual(dev.ecpMode, "limited")
         XCTAssertFalse(dev.isTV)
 
         let appsXML = """
@@ -199,6 +202,200 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertEqual(RokuTVClient.encodeLiteralKey("a"), "Lit_a")
         XCTAssertEqual(RokuTVClient.encodeLiteralKey(" "), "Lit_%20")
         XCTAssertEqual(RokuTVClient.encodeLiteralKey("/"), "Lit_%2F")
+    }
+
+    func testRokuECP2ChallengeResponseAndPayloads() throws {
+        // Verify exact Roku ECP-2 key transformation & SHA-1 challenge response
+        let transformed = RokuTVClient.ecp2TransformKey()
+        XCTAssertEqual(transformed, "F3A278B8-1C6F-44A9-9D89-F1979CA4C6F1")
+
+        let challenge = "dGVzdC1jaGFsbGVuZ2U="
+        let expectedDigest = Data(Insecure.SHA1.hash(data: Data((challenge + transformed).utf8))).base64EncodedString()
+        XCTAssertEqual(RokuTVClient.ecp2AuthResponse(forChallenge: challenge), expectedDigest)
+
+        // Verify key-press & launch ECP-2 JSON frames
+        let keyJSON = try XCTUnwrap(RokuTVClient.ecp2CommandJSON(
+            request: "key-press",
+            requestId: "1",
+            parameters: ["param-key": "Home"]
+        ))
+        let keyObj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(keyJSON.utf8)) as? [String: String])
+        XCTAssertEqual(keyObj["request"], "key-press")
+        XCTAssertEqual(keyObj["request-id"], "1")
+        XCTAssertEqual(keyObj["param-key"], "Home")
+
+        let launchJSON = try XCTUnwrap(RokuTVClient.ecp2CommandJSON(
+            request: "launch",
+            requestId: "2",
+            parameters: ["param-channel-id": "12"]
+        ))
+        let launchObj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(launchJSON.utf8)) as? [String: String])
+        XCTAssertEqual(launchObj["request"], "launch")
+        XCTAssertEqual(launchObj["param-channel-id"], "12")
+
+        // Verify ECP-2 incoming message parser handles mixed types cleanly
+        let parsedChallenge = RokuTVClient.parseECP2Message(
+            "{\"notify\":\"authenticate\",\"param-challenge\":\"abc123\",\"param-methods\":[\"client-id\"],\"timestamp\":\"12345\"}"
+        )
+        XCTAssertEqual(parsedChallenge["notify"], "authenticate")
+        XCTAssertEqual(parsedChallenge["param-challenge"], "abc123")
+
+        let parsedOK = RokuTVClient.parseECP2Message(
+            "{\"response\":\"authenticate\",\"response-id\":\"0\",\"status\":\"200\",\"status-msg\":\"OK\"}"
+        )
+        XCTAssertEqual(parsedOK["response"], "authenticate")
+        XCTAssertEqual(parsedOK["status"], "200")
+    }
+
+    func testRokuECP2WebSocketLoopbackHandshakeAndCommands() async throws {
+        final class MockCapture: @unchecked Sendable {
+            private let lock = NSLock()
+            private var headers = ""
+            private var requests: [[String: String]] = []
+            private var resumed = false
+
+            func setHeaders(_ text: String) {
+                lock.withLock { headers = text }
+            }
+            func appendRequest(_ msg: [String: String]) {
+                lock.withLock { requests.append(msg) }
+            }
+            func claimResume() -> Bool {
+                lock.withLock {
+                    guard !resumed else { return false }
+                    resumed = true
+                    return true
+                }
+            }
+            func snapshot() -> (String, [[String: String]]) {
+                lock.withLock { (headers, requests) }
+            }
+        }
+
+        let challenge = "bG9vcGJhY2stY2hhbGxlbmdl"
+        let expectedResponse = RokuTVClient.ecp2AuthResponse(forChallenge: challenge)
+        let queue = DispatchQueue(label: "com.danstvremote.test.roku-ecp2-mock")
+
+        let listener = try NWListener(using: .tcp, on: .any)
+        let capture = MockCapture()
+
+        func sendWSFrame(_ text: String, on conn: NWConnection) {
+            let payload = Data(text.utf8)
+            var frame = Data([0x81])
+            if payload.count < 126 {
+                frame.append(UInt8(payload.count))
+            } else {
+                frame.append(126)
+                frame.append(UInt8((payload.count >> 8) & 0xFF))
+                frame.append(UInt8(payload.count & 0xFF))
+            }
+            frame.append(payload)
+            conn.send(content: frame, completion: .idempotent)
+        }
+
+        func readWSFrames(on conn: NWConnection, buffer: [UInt8] = []) {
+            conn.receive(minimumIncompleteLength: 2, maximumLength: 4096) { data, _, isComplete, error in
+                guard error == nil, let data, !data.isEmpty else { return }
+                var buf = buffer
+                buf.append(contentsOf: data)
+                while buf.count >= 2 {
+                    let opcode = buf[0] & 0x0F
+                    let masked = (buf[1] & 0x80) != 0
+                    var len = Int(buf[1] & 0x7F)
+                    var offset = 2
+                    if len == 126 {
+                        guard buf.count >= 4 else { break }
+                        len = (Int(buf[2]) << 8) | Int(buf[3])
+                        offset = 4
+                    }
+                    let maskLen = masked ? 4 : 0
+                    guard buf.count >= offset + maskLen + len else { break }
+                    var payload = Array(buf[(offset + maskLen)..<(offset + maskLen + len)])
+                    if masked {
+                        let mask = Array(buf[offset..<(offset + 4)])
+                        for i in 0..<payload.count {
+                            payload[i] ^= mask[i % 4]
+                        }
+                    }
+                    buf.removeFirst(offset + maskLen + len)
+                    if opcode == 0x8 { return } // close
+                    if opcode == 0x1, let text = String(bytes: payload, encoding: .utf8) {
+                        let msg = RokuTVClient.parseECP2Message(text)
+                        capture.appendRequest(msg)
+                        let reqName = msg["request"] ?? ""
+                        let reqId = msg["request-id"] ?? "0"
+                        if reqName == "authenticate" {
+                            let ok = (msg["param-response"] == expectedResponse)
+                            let status = ok ? "200" : "401"
+                            sendWSFrame("{\"response\":\"authenticate\",\"response-id\":\"\(reqId)\",\"status\":\"\(status)\",\"status-msg\":\"OK\"}", on: conn)
+                        } else {
+                            sendWSFrame("{\"response\":\"\(reqName)\",\"response-id\":\"\(reqId)\",\"status\":\"200\",\"status-msg\":\"OK\"}", on: conn)
+                        }
+                    }
+                }
+                if !isComplete {
+                    readWSFrames(on: conn, buffer: buf)
+                }
+            }
+        }
+
+        let port: UInt16 = try await withCheckedThrowingContinuation { cont in
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if let p = listener.port?.rawValue, capture.claimResume() {
+                        cont.resume(returning: p)
+                    }
+                case .failed(let err):
+                    if capture.claimResume() {
+                        cont.resume(throwing: err)
+                    }
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { conn in
+                conn.start(queue: queue)
+                conn.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
+                    guard let data, let reqText = String(data: data, encoding: .utf8) else { return }
+                    capture.setHeaders(reqText)
+
+                    var wsKey = ""
+                    for line in reqText.components(separatedBy: "\r\n") {
+                        if line.lowercased().hasPrefix("sec-websocket-key:") {
+                            wsKey = line.dropFirst("sec-websocket-key:".count).trimmingCharacters(in: .whitespaces)
+                        }
+                    }
+                    let acceptSeed = wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+                    let accept = Data(Insecure.SHA1.hash(data: Data(acceptSeed.utf8))).base64EncodedString()
+                    let upgrade = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\nSec-WebSocket-Protocol: ecp-2\r\n\r\n"
+                    conn.send(content: Data(upgrade.utf8), completion: .contentProcessed { _ in
+                        sendWSFrame("{\"notify\":\"authenticate\",\"param-challenge\":\"\(challenge)\"}", on: conn)
+                        readWSFrames(on: conn)
+                    })
+                }
+            }
+            listener.start(queue: queue)
+        }
+        defer { listener.cancel() }
+
+        let client = RokuTVClient(host: "127.0.0.1", port: port)
+        try await client.connect()
+        try await client.sendCommand("home")
+        try await client.launchApp(appId: "12")
+        await client.disconnect()
+
+        let (headersSnapshot, requestsSnapshot) = capture.snapshot()
+
+        XCTAssertTrue(headersSnapshot.lowercased().contains("sec-websocket-protocol: ecp-2"), "URLSessionWebSocketTask must send Sec-WebSocket-Protocol: ecp-2")
+        XCTAssertTrue(headersSnapshot.lowercased().contains("origin: android"), "URLSessionWebSocketTask must send Origin: Android")
+        XCTAssertEqual(requestsSnapshot.count, 3)
+        XCTAssertEqual(requestsSnapshot[0]["request"], "authenticate")
+        XCTAssertEqual(requestsSnapshot[0]["param-response"], expectedResponse)
+        XCTAssertEqual(requestsSnapshot[1]["request"], "key-press")
+        XCTAssertEqual(requestsSnapshot[1]["param-key"], "Home")
+        XCTAssertEqual(requestsSnapshot[2]["request"], "launch")
+        XCTAssertEqual(requestsSnapshot[2]["param-channel-id"], "12")
     }
 
     // MARK: - Fire TV & ADB
