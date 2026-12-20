@@ -16,19 +16,27 @@ struct CachedTVDevice: Codable, Equatable {
     let adbAvailable: Bool
 }
 
+/// Persisted default (detected network) and user-customized names per `/24` IP block.
+struct DeviceGroupMetadata: Codable, Equatable {
+    var detectedNetworkNames: [String: String] = [:]
+    var customNames: [String: String] = [:]
+}
+
 /// Persists paired TV credentials (with owner-only 0600 permissions),
-/// discovered host IPs, cached paired device metadata, and per-device app grid ordering.
+/// discovered host IPs, cached paired device metadata, device group names, and per-device app grid ordering.
 final class CredentialStore {
     let configDir: URL
     private let credsFile: URL
     private let hostsFile: URL
     private let devicesFile: URL
     private let appOrderFile: URL
+    private let deviceGroupsFile: URL
 
     private(set) var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
     private(set) var knownHosts: [String] = []
     private(set) var cachedDevicesById: [String: CachedTVDevice] = [:]
     private(set) var appOrderByDeviceId: [String: [String]] = [:]
+    private(set) var groupMetadata = DeviceGroupMetadata()
 
     init(directory: URL? = nil) {
         let base = directory ?? PlatformStorage.defaultConfigDirectory
@@ -37,6 +45,7 @@ final class CredentialStore {
         self.hostsFile = base.appendingPathComponent("known_hosts.json")
         self.devicesFile = base.appendingPathComponent("known_devices.json")
         self.appOrderFile = base.appendingPathComponent("app_order.json")
+        self.deviceGroupsFile = base.appendingPathComponent("device_groups.json")
         load()
     }
 
@@ -58,6 +67,10 @@ final class CredentialStore {
         if let data = try? Data(contentsOf: appOrderFile),
            let decoded = try? JSONDecoder().decode([String: [String]].self, from: data) {
             appOrderByDeviceId = decoded
+        }
+        if let data = try? Data(contentsOf: deviceGroupsFile),
+           let decoded = try? JSONDecoder().decode(DeviceGroupMetadata.self, from: data) {
+            groupMetadata = decoded
         }
     }
 
@@ -112,6 +125,39 @@ final class CredentialStore {
         try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(appOrderByDeviceId) {
             try? data.write(to: appOrderFile, options: [.atomic])
+        }
+    }
+
+    func detectedNetworkName(forSubnet key: String) -> String? {
+        groupMetadata.detectedNetworkNames[key]
+    }
+
+    func customGroupName(forSubnet key: String) -> String? {
+        groupMetadata.customNames[key]
+    }
+
+    func recordDetectedNetworkName(_ name: String, forSubnet key: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, key != TVDeviceGroup.otherSubnetKey else { return }
+        guard groupMetadata.detectedNetworkNames[key] != trimmed else { return }
+        groupMetadata.detectedNetworkNames[key] = trimmed
+        saveGroupMetadata()
+    }
+
+    func setCustomGroupName(_ name: String?, forSubnet key: String) {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            groupMetadata.customNames.removeValue(forKey: key)
+        } else {
+            groupMetadata.customNames[key] = trimmed
+        }
+        saveGroupMetadata()
+    }
+
+    private func saveGroupMetadata() {
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(groupMetadata) {
+            try? data.write(to: deviceGroupsFile, options: [.atomic])
         }
     }
 

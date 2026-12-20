@@ -154,7 +154,9 @@ final class RemoteController: ObservableObject {
     @Published var isScanning = false
     @Published var isConnecting = false
     @Published var devices: [TVDevice] = []
+    @Published var deviceGroups: [TVDeviceGroup] = []
     @Published var connectedDevice: TVDevice?
+    private(set) var activeLocalSubnets: Set<String> = Set(DeviceDiscovery.localPrivateSubnetPrefixes())
     @Published var isAirPlayConnected = false
     @Published var nowPlaying: NowPlayingInfo?
     @Published var apps: [TVApp] = []
@@ -299,6 +301,7 @@ final class RemoteController: ObservableObject {
         let sam = samsungClient
         let samEnc = samsungEncryptedClient
         let samLeg = samsungLegacyClient
+        let roku = rokuClient
         let fire = fireTVClient
         let lg = lgClient
         let lgNC = lgNetCastClient
@@ -328,6 +331,7 @@ final class RemoteController: ObservableObject {
             await samEnc?.closePinPage()
             await samEnc?.disconnect()
             await samLeg?.disconnect()
+            await roku?.disconnect()
             await fire?.disconnect()
             await lg?.disconnect()
             await lgNC?.disconnect()
@@ -454,24 +458,33 @@ final class RemoteController: ObservableObject {
         let trimmed = manualHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let explicit = trimmed.isEmpty ? [] : [trimmed]
 
+        activeLocalSubnets = Set(DeviceDiscovery.localPrivateSubnetPrefixes())
+        if let detectedNet = DeviceDiscovery.currentNetworkDisplayName() {
+            for subnet in activeLocalSubnets {
+                store.recordDetectedNetworkName(detectedNet, forSubnet: subnet)
+            }
+        }
+
         // Fast path: show cached paired TVs immediately, then probe known hosts (<0.2s)
         var combinedFound: [DeviceDiscovery.DiscoveredEndpoint] = []
         if explicit.isEmpty {
-            let cachedInitial = store.cachedPairedDevices().map { cached in
-                DeviceDiscovery.DiscoveredEndpoint(
-                    name: cached.name,
-                    host: cached.host,
-                    platform: cached.platform,
-                    model: cached.model,
-                    os: cached.os,
-                    deviceId: cached.deviceId,
-                    companionPort: cached.companionPort,
-                    airplayPort: cached.airplayPort,
-                    servicePort: cached.servicePort,
-                    macAddress: cached.macAddress,
-                    adbAvailable: cached.adbAvailable
-                )
-            }
+            let cachedInitial = store.cachedPairedDevices()
+                .filter { !($0.platform == .appleTV && DeviceDiscovery.isExcludedNonAppleTVModel($0.model)) }
+                .map { cached in
+                    DeviceDiscovery.DiscoveredEndpoint(
+                        name: cached.name,
+                        host: cached.host,
+                        platform: cached.platform,
+                        model: cached.model,
+                        os: cached.os,
+                        deviceId: cached.deviceId,
+                        companionPort: cached.companionPort,
+                        airplayPort: cached.airplayPort,
+                        servicePort: cached.servicePort,
+                        macAddress: cached.macAddress,
+                        adbAvailable: cached.adbAvailable
+                    )
+                }
             if !cachedInitial.isEmpty && devices.isEmpty {
                 mergeDiscoveredEndpoints(cachedInitial, replaceAll: false)
             }
@@ -522,6 +535,9 @@ final class RemoteController: ObservableObject {
             // Preserve previously paired TVs that are currently asleep/powered off under their real brand & name
             let liveIds = Set(combinedFound.map(\.deviceId))
             for cached in store.cachedPairedDevices() where !liveIds.contains(cached.deviceId) {
+                if cached.platform == .appleTV && DeviceDiscovery.isExcludedNonAppleTVModel(cached.model) {
+                    continue
+                }
                 combinedFound.append(DeviceDiscovery.DiscoveredEndpoint(
                     name: cached.name,
                     host: cached.host,
@@ -588,6 +604,27 @@ final class RemoteController: ObservableObject {
             map[dev.id] = dev
         }
         devices = map.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        rebuildDeviceGroups()
+    }
+
+    func renameDeviceGroup(subnetKey: String, customName: String) {
+        let trimmed = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.setCustomGroupName(trimmed.isEmpty ? nil : trimmed, forSubnet: subnetKey)
+        rebuildDeviceGroups()
+        if trimmed.isEmpty {
+            statusMessage = "Reset group name to default"
+        } else {
+            statusMessage = "Renamed group to \(trimmed)"
+        }
+    }
+
+    private func rebuildDeviceGroups() {
+        deviceGroups = TVDeviceGroup.groupDevices(
+            devices,
+            activeSubnets: activeLocalSubnets,
+            customNames: store.groupMetadata.customNames,
+            detectedNetworkNames: store.groupMetadata.detectedNetworkNames
+        )
     }
 
     private func autoConnectLastDeviceIfAvailable() async {
@@ -1166,6 +1203,7 @@ final class RemoteController: ObservableObject {
         if let activeId = connectedDevice?.id, let refreshed = devices.first(where: { $0.id == activeId }) {
             connectedDevice = refreshed
         }
+        rebuildDeviceGroups()
     }
 
     // MARK: - Connect / Auto-Reconnect / Disconnect
@@ -1365,8 +1403,16 @@ final class RemoteController: ObservableObject {
 
         let port: UInt16 = device.servicePort > 0 ? device.servicePort : 8060
         let client = RokuTVClient(host: device.address, port: port)
+        // Authenticate ECP-2 WebSocket upfront (required for Roku OS 14.1+ Limited Mode);
+        // if an older Roku doesn't support ECP-2, commands automatically fall back to HTTP ECP.
+        try? await client.connect()
         self.rokuClient = client
         self.connectedDevice = device
+        var stored = store.credentials(for: device.id) ?? StoredDeviceCredentials()
+        if stored.platform != .roku {
+            stored.platform = .roku
+            store.setCredentials(stored, for: device.id)
+        }
         UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
         refreshDeviceFlags()
         statusMessage = "Connected to \(device.name)"
@@ -1823,6 +1869,7 @@ final class RemoteController: ObservableObject {
         await samsungClient?.disconnect()
         await samsungEncryptedClient?.disconnect()
         await samsungLegacyClient?.disconnect()
+        await rokuClient?.disconnect()
         await fireTVClient?.disconnect()
         await lgClient?.disconnect()
         await lgNetCastClient?.disconnect()
@@ -3112,7 +3159,7 @@ final class RemoteController: ObservableObject {
                 }
                 statusMessage = "Launched \(app.name)"
             } catch {
-                errorMessage = "Failed to launch \(app.name)"
+                errorMessage = "Failed to launch \(app.name): \(error.localizedDescription)"
             }
         }
     }

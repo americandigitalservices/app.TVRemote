@@ -200,6 +200,89 @@ struct TVDevice: Identifiable, Codable, Equatable {
 
 typealias AppleTVDevice = TVDevice
 
+struct TVDeviceGroup: Identifiable, Equatable {
+    static let otherSubnetKey = "other"
+
+    /// Canonical `/24` IPv4 subnet prefix (e.g. `"192.168.1"`), or `"other"` for non-IPv4 addresses.
+    let id: String
+    /// Human-readable IP block CIDR label (e.g. `"192.168.1.x"` or `"Other"`).
+    let subnetLabel: String
+    /// Effective display name (user custom name if set, else default network/subnet name).
+    let name: String
+    /// Default name derived from the discovered network name or IP block.
+    let defaultName: String
+    /// True when the user has overridden the group name.
+    let isCustomName: Bool
+    /// True when this IP block matches one of the host's currently active LAN subnets.
+    let isCurrentNetwork: Bool
+    let devices: [TVDevice]
+
+    /// Extracts the `/24` IPv4 prefix (first 3 octets, e.g. `"192.168.1"`) from an address string.
+    static func subnetKey(forAddress address: String) -> String {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return otherSubnetKey }
+        for part in parts {
+            guard let octet = Int(part), (0...255).contains(octet) else {
+                return otherSubnetKey
+            }
+        }
+        return "\(parts[0]).\(parts[1]).\(parts[2])"
+    }
+
+    static func subnetDisplayLabel(forKey key: String) -> String {
+        key == otherSubnetKey ? "Other" : "\(key).x"
+    }
+
+    static func fallbackGroupName(forKey key: String) -> String {
+        key == otherSubnetKey ? "Other Devices" : "\(key).x Network"
+    }
+
+    static func groupDevices(
+        _ devices: [TVDevice],
+        activeSubnets: Set<String>,
+        customNames: [String: String],
+        detectedNetworkNames: [String: String]
+    ) -> [TVDeviceGroup] {
+        var buckets: [String: [TVDevice]] = [:]
+        for device in devices {
+            let key = subnetKey(forAddress: device.address)
+            buckets[key, default: []].append(device)
+        }
+
+        let groups: [TVDeviceGroup] = buckets.map { key, items in
+            let sortedItems = items.sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+            let detected = detectedNetworkNames[key]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let defaultName = (detected?.isEmpty == false) ? detected! : fallbackGroupName(forKey: key)
+            let custom = customNames[key]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasCustom = (custom?.isEmpty == false)
+            return TVDeviceGroup(
+                id: key,
+                subnetLabel: subnetDisplayLabel(forKey: key),
+                name: hasCustom ? custom! : defaultName,
+                defaultName: defaultName,
+                isCustomName: hasCustom,
+                isCurrentNetwork: activeSubnets.contains(key),
+                devices: sortedItems
+            )
+        }
+
+        return groups.sorted { lhs, rhs in
+            if lhs.isCurrentNetwork != rhs.isCurrentNetwork {
+                return lhs.isCurrentNetwork
+            }
+            if (lhs.id == otherSubnetKey) != (rhs.id == otherSubnetKey) {
+                return lhs.id != otherSubnetKey
+            }
+            let cmp = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return lhs.id < rhs.id
+        }
+    }
+}
+
 struct TVApp: Identifiable, Codable, Equatable {
     let id: String
     let name: String

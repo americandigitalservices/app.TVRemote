@@ -630,4 +630,82 @@ final class ProtocolAndStateTests: XCTestCase {
         XCTAssertNil(controller.connectedDevice)
         XCTAssertNil(controller.nowPlaying)
     }
+
+    func testDeviceDiscoveryFiltersNonAppleTVAirPlayModels() {
+        XCTAssertFalse(DeviceDiscovery.isExcludedNonAppleTVModel("AppleTV14,1"))
+        XCTAssertFalse(DeviceDiscovery.isExcludedNonAppleTVModel("AppleTV11,1"))
+        XCTAssertFalse(DeviceDiscovery.isExcludedNonAppleTVModel(""))
+
+        XCTAssertTrue(DeviceDiscovery.isExcludedNonAppleTVModel("Mac14,5"))
+        XCTAssertTrue(DeviceDiscovery.isExcludedNonAppleTVModel("MacBookPro18,2"))
+        XCTAssertTrue(DeviceDiscovery.isExcludedNonAppleTVModel("iMac21,1"))
+        XCTAssertTrue(DeviceDiscovery.isExcludedNonAppleTVModel("iPhone17,2"))
+        XCTAssertTrue(DeviceDiscovery.isExcludedNonAppleTVModel("iPad14,3"))
+        XCTAssertTrue(DeviceDiscovery.isExcludedNonAppleTVModel("AudioAccessory6,1"))
+    }
+
+    func testNetworkNameSanitizationFiltersRedactedAndGenericDomains() {
+        XCTAssertNil(DeviceDiscovery.sanitizeNetworkNameCandidate(nil))
+        XCTAssertNil(DeviceDiscovery.sanitizeNetworkNameCandidate("  "))
+        XCTAssertNil(DeviceDiscovery.sanitizeNetworkNameCandidate("<redacted>"))
+        XCTAssertEqual(DeviceDiscovery.sanitizeNetworkNameCandidate("OfficeWiFi"), "OfficeWiFi")
+
+        XCTAssertNil(DeviceDiscovery.sanitizeDNSDomainCandidate("local"))
+        XCTAssertNil(DeviceDiscovery.sanitizeDNSDomainCandidate("home.arpa."))
+        XCTAssertNil(DeviceDiscovery.sanitizeDNSDomainCandidate("attlocal.net"))
+        XCTAssertNil(DeviceDiscovery.sanitizeDNSDomainCandidate("hsd1.example.comcast.net"))
+        XCTAssertEqual(DeviceDiscovery.sanitizeDNSDomainCandidate("Studio.lan"), "Studio")
+        XCTAssertEqual(DeviceDiscovery.sanitizeDNSDomainCandidate("campus.local."), "campus")
+        XCTAssertEqual(DeviceDiscovery.sanitizeDNSDomainCandidate("office.internal"), "office")
+    }
+
+    func testTVDeviceGroupSubnetGroupingSortingAndCustomRenamePersistence() throws {
+        XCTAssertEqual(TVDeviceGroup.subnetKey(forAddress: "192.168.1.42"), "192.168.1")
+        XCTAssertEqual(TVDeviceGroup.subnetKey(forAddress: "10.0.2.15"), "10.0.2")
+        XCTAssertEqual(TVDeviceGroup.subnetKey(forAddress: "livingroom.local"), TVDeviceGroup.otherSubnetKey)
+        XCTAssertEqual(TVDeviceGroup.subnetKey(forAddress: "999.1.1.1"), TVDeviceGroup.otherSubnetKey)
+
+        let devA = TVDevice(id: "a", name: "Roku Den", address: "10.0.2.11", platform: .roku, model: "Roku Ultra", os: "Roku OS 16")
+        let devB = TVDevice(id: "b", name: "Alpha TV", address: "10.0.2.25", platform: .lg, model: "LG OLED", os: "webOS")
+        let devC = TVDevice(id: "c", name: "Living Room", address: "192.168.1.20", platform: .appleTV, model: "Apple TV 4K", os: "tvOS 18")
+        let devD = TVDevice(id: "d", name: "Host TV", address: "studio-tv.local", platform: .samsung, model: "Q60", os: "Tizen")
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DansTVRemoteGroupTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CredentialStore(directory: tempDir)
+        store.recordDetectedNetworkName("Studio Wi-Fi", forSubnet: "10.0.2")
+        store.setCustomGroupName("Home Theater", forSubnet: "192.168.1")
+
+        // Verify disk persistence across fresh CredentialStore load
+        let reloaded = CredentialStore(directory: tempDir)
+        XCTAssertEqual(reloaded.detectedNetworkName(forSubnet: "10.0.2"), "Studio Wi-Fi")
+        XCTAssertEqual(reloaded.customGroupName(forSubnet: "192.168.1"), "Home Theater")
+
+        let groups = TVDeviceGroup.groupDevices(
+            [devA, devB, devC, devD],
+            activeSubnets: ["10.0.2"],
+            customNames: reloaded.groupMetadata.customNames,
+            detectedNetworkNames: reloaded.groupMetadata.detectedNetworkNames
+        )
+
+        XCTAssertEqual(groups.map(\.id), ["10.0.2", "192.168.1", TVDeviceGroup.otherSubnetKey])
+        XCTAssertEqual(groups[0].name, "Studio Wi-Fi")
+        XCTAssertTrue(groups[0].isCurrentNetwork)
+        XCTAssertFalse(groups[0].isCustomName)
+        XCTAssertEqual(groups[0].devices.map(\.name), ["Alpha TV", "Roku Den"])
+
+        XCTAssertEqual(groups[1].name, "Home Theater")
+        XCTAssertEqual(groups[1].defaultName, "192.168.1.x Network")
+        XCTAssertTrue(groups[1].isCustomName)
+        XCTAssertFalse(groups[1].isCurrentNetwork)
+
+        XCTAssertEqual(groups[2].name, "Other Devices")
+        XCTAssertEqual(groups[2].subnetLabel, "Other")
+
+        // Clearing custom name restores default name
+        reloaded.setCustomGroupName("   ", forSubnet: "192.168.1")
+        XCTAssertNil(reloaded.customGroupName(forSubnet: "192.168.1"))
+    }
 }

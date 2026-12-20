@@ -153,6 +153,8 @@ struct RemoteView: View {
     @State private var textInput = ""
     @State private var manualIP = ""
     @State private var pinInput = ""
+    @State private var editingGroupId: String? = nil
+    @State private var editingGroupName = ""
     @State private var appSearch = ""
     @State private var draggingAppId: String?
     @State private var lastFeedback: String? = nil
@@ -1869,247 +1871,14 @@ struct RemoteView: View {
                     .padding(.vertical, 6)
                 }
             } else {
-                ForEach(controller.devices) { device in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Image(systemName: device.platform.symbolName)
-                                .font(.system(size: 13))
-                                .foregroundColor(platformTint(device.platform))
-                                .frame(width: 22, height: 22)
-                                .background(platformTint(device.platform).opacity(0.14))
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 5) {
-                                    Text(device.name)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .lineLimit(1)
-                                    Text(device.platform.shortBadge)
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundColor(platformTint(device.platform))
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(platformTint(device.platform).opacity(0.14))
-                                        .clipShape(Capsule())
-                                }
-                                Text("\(device.model) • \(device.address)")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            if controller.connectedDevice?.id == device.id {
-                                Button("Disconnect") {
-                                    Task { await controller.disconnect() }
-                                }
-                                .controlSize(.small)
-                            } else if device.paired {
-                                Button("Connect") {
-                                    showDevicePicker = false
-                                    Task { await controller.connect(device: device) }
-                                }
-                                .controlSize(.small)
-                                .buttonStyle(.borderedProminent)
-                            } else {
-                                Button((device.platform == .samsung && device.servicePort != 8000) || device.platform == .lg ? "Allow" : "Pair") {
-                                    showDevicePicker = false
-                                    Task { await controller.startPairing(device: device) }
-                                }
-                                .controlSize(.small)
-                                .buttonStyle(.borderedProminent)
-                            }
-                        }
-
-                        // Per-platform status & secondary actions
-                        HStack(spacing: 10) {
-                            switch device.platform {
-                            case .appleTV:
-                                if device.companionPaired {
-                                    if controller.connectedDevice?.id == device.id {
-                                        if controller.isAirPlayConnected {
-                                            Label("Now Playing Active", systemImage: "checkmark.circle.fill")
-                                                .font(.caption2)
-                                                .foregroundColor(.green.opacity(0.9))
-                                        } else {
-                                            Button("Reconnect Now Playing") {
-                                                Task { await controller.reconnectAirPlay() }
-                                            }
-                                            .platformLinkButton()
-                                            .font(.caption2)
-                                        }
-                                    } else if !device.airplayPaired {
-                                        Button("Pair AirPlay (Now Playing)") {
-                                            showDevicePicker = false
-                                            Task { await controller.startPairing(device: device, target: .airplay) }
-                                        }
-                                        .platformLinkButton()
-                                        .font(.caption2)
-                                    }
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                }
-                            case .samsung:
-                                if device.samsungTokenSaved {
-                                    Label(device.servicePort == 8000 ? "Paired" : "Authorized", systemImage: "checkmark.circle.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                } else {
-                                    Text(device.servicePort == 8000 ? "4-digit PIN pairing" : "Tap Allow, then accept on TV")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            case .roku:
-                                Label("Ready (No PIN needed)", systemImage: "checkmark.circle.fill")
-                                    .font(.caption2)
-                                    .foregroundColor(.green.opacity(0.9))
-                            case .fireTV, .androidTV:
-                                Button(device.fireTVUseADB ? "Mode: ADB (Switch to PIN)" : "Mode: Native PIN (Switch to ADB)") {
-                                    Task { await controller.toggleFireTVADBMode(for: device) }
-                                }
-                                .platformLinkButton()
-                                .font(.caption2)
-                                if device.fireTVTokenSaved || device.androidTVPaired || device.fireTVUseADB {
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                }
-                            case .lg:
-                                if device.lgClientKeySaved {
-                                    Label("Authorized", systemImage: "checkmark.circle.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                } else {
-                                    Text("Tap Allow, then accept on TV")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            case .vizio:
-                                if device.vizioTokenSaved {
-                                    Label("Paired", systemImage: "checkmark.circle.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                } else {
-                                    Text("4-digit PIN pairing")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            case .sony:
-                                if device.sonyPaired {
-                                    Label("Paired", systemImage: "checkmark.circle.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                } else {
-                                    Text("4-digit PIN or Pre-Shared Key")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            case .hisense:
-                                if device.hisensePaired {
-                                    Label("Paired", systemImage: "checkmark.circle.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                } else {
-                                    Text("4-digit PIN pairing")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            case .philips:
-                                if device.servicePort == 1925 {
-                                    Label("Instant Control (HTTP)", systemImage: "bolt.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                } else if device.philipsPaired {
-                                    Label("Paired", systemImage: "checkmark.circle.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                } else {
-                                    Text("4-digit PIN pairing (JointSpace v6)")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            case .panasonic:
-                                if !device.os.contains("PIN") {
-                                    Label("Instant Control (No PIN)", systemImage: "bolt.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                } else if device.panasonicPaired {
-                                    Label("Paired", systemImage: "checkmark.circle.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                } else {
-                                    Text("4-digit PIN pairing (Encrypted)")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            case .vestel:
-                                Label("Instant Control (No PIN)", systemImage: "bolt.fill")
-                                    .font(.caption2)
-                                    .foregroundColor(.green.opacity(0.9))
-                            case .sharp:
-                                if !device.os.contains("Login") {
-                                    Label("Instant Control (Port 10002)", systemImage: "bolt.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                } else if device.sharpPaired {
-                                    Label("Signed In", systemImage: "checkmark.circle.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.green.opacity(0.9))
-                                    Button("Unpair") {
-                                        Task { await controller.unpair(device: device) }
-                                    }
-                                    .platformLinkButton(color: .red)
-                                    .font(.caption2)
-                                } else {
-                                    Text("AQUOS Remote Control login")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-                        }
-                        .padding(.leading, 30)
-                    }
-                    .padding(.vertical, 2)
+                #if os(macOS)
+                ScrollView(.vertical, showsIndicators: true) {
+                    deviceGroupsList
                 }
+                .frame(maxHeight: 420)
+                #else
+                deviceGroupsList
+                #endif
             }
 
             Divider()
@@ -2132,10 +1901,372 @@ struct RemoteView: View {
         }
         #if os(macOS)
         .padding(12)
-        .frame(width: 336)
+        .frame(width: 348)
         #else
         .frame(maxWidth: .infinity, alignment: .leading)
         #endif
+        .onDisappear {
+            editingGroupId = nil
+            editingGroupName = ""
+        }
+    }
+
+    private var deviceGroupsList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(controller.deviceGroups) { group in
+                VStack(alignment: .leading, spacing: 6) {
+                    deviceGroupHeader(group)
+
+                    ForEach(group.devices) { device in
+                        devicePickerRow(device)
+                    }
+                }
+                .padding(8)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(group.isCurrentNetwork ? 0.055 : 0.03))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.white.opacity(group.isCurrentNetwork ? 0.12 : 0.06), lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func deviceGroupHeader(_ group: TVDeviceGroup) -> some View {
+        if editingGroupId == group.id {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    TextField(group.defaultName, text: $editingGroupName)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption)
+                        .onSubmit {
+                            controller.renameDeviceGroup(subnetKey: group.id, customName: editingGroupName)
+                            editingGroupId = nil
+                        }
+                    Button {
+                        controller.renameDeviceGroup(subnetKey: group.id, customName: editingGroupName)
+                        editingGroupId = nil
+                    } label: {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Save group name")
+
+                    Button {
+                        editingGroupId = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Cancel")
+                }
+
+                HStack(spacing: 8) {
+                    Text(group.subnetLabel)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    if group.isCustomName {
+                        Button("Reset to default (\(group.defaultName))") {
+                            controller.renameDeviceGroup(subnetKey: group.id, customName: "")
+                            editingGroupId = nil
+                        }
+                        .platformLinkButton()
+                        .font(.caption2)
+                    }
+                }
+            }
+            .padding(.bottom, 2)
+        } else {
+            HStack(spacing: 6) {
+                Image(systemName: group.isCurrentNetwork ? "wifi" : "network")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(group.isCurrentNetwork ? .green : .secondary)
+
+                Text(group.name)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+
+                if !group.name.localizedCaseInsensitiveContains(group.subnetLabel) {
+                    Text(group.subnetLabel)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+
+                if group.isCurrentNetwork {
+                    Text("Current")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundColor(.green)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.green.opacity(0.16))
+                        .clipShape(Capsule())
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    editingGroupName = group.isCustomName ? group.name : ""
+                    editingGroupId = group.id
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Rename device group")
+            }
+        }
+    }
+
+    private func devicePickerRow(_ device: TVDevice) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: device.platform.symbolName)
+                    .font(.system(size: 13))
+                    .foregroundColor(platformTint(device.platform))
+                    .frame(width: 22, height: 22)
+                    .background(platformTint(device.platform).opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(device.name)
+                            .font(.system(size: 13, weight: .medium))
+                            .lineLimit(1)
+                        Text(device.platform.shortBadge)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(platformTint(device.platform))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(platformTint(device.platform).opacity(0.14))
+                            .clipShape(Capsule())
+                    }
+                    Text("\(device.model) • \(device.address)")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if controller.connectedDevice?.id == device.id {
+                    Button("Disconnect") {
+                        Task { await controller.disconnect() }
+                    }
+                    .controlSize(.small)
+                } else if device.paired {
+                    Button("Connect") {
+                        showDevicePicker = false
+                        Task { await controller.connect(device: device) }
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button((device.platform == .samsung && device.servicePort != 8000) || device.platform == .lg ? "Allow" : "Pair") {
+                        showDevicePicker = false
+                        Task { await controller.startPairing(device: device) }
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+
+            // Per-platform status & secondary actions
+            HStack(spacing: 10) {
+                switch device.platform {
+                case .appleTV:
+                    if device.companionPaired {
+                        if controller.connectedDevice?.id == device.id {
+                            if controller.isAirPlayConnected {
+                                Label("Now Playing Active", systemImage: "checkmark.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundColor(.green.opacity(0.9))
+                            } else {
+                                Button("Reconnect Now Playing") {
+                                    Task { await controller.reconnectAirPlay() }
+                                }
+                                .platformLinkButton()
+                                .font(.caption2)
+                            }
+                        } else if !device.airplayPaired {
+                            Button("Pair AirPlay (Now Playing)") {
+                                showDevicePicker = false
+                                Task { await controller.startPairing(device: device, target: .airplay) }
+                            }
+                            .platformLinkButton()
+                            .font(.caption2)
+                        }
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    }
+                case .samsung:
+                    if device.samsungTokenSaved {
+                        Label(device.servicePort == 8000 ? "Paired" : "Authorized", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    } else {
+                        Text(device.servicePort == 8000 ? "4-digit PIN pairing" : "Tap Allow, then accept on TV")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                case .roku:
+                    Label("Ready (No PIN needed)", systemImage: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundColor(.green.opacity(0.9))
+                case .fireTV, .androidTV:
+                    Button(device.fireTVUseADB ? "Mode: ADB (Switch to PIN)" : "Mode: Native PIN (Switch to ADB)") {
+                        Task { await controller.toggleFireTVADBMode(for: device) }
+                    }
+                    .platformLinkButton()
+                    .font(.caption2)
+                    if device.fireTVTokenSaved || device.androidTVPaired || device.fireTVUseADB {
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    }
+                case .lg:
+                    if device.lgClientKeySaved {
+                        Label("Authorized", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    } else {
+                        Text("Tap Allow, then accept on TV")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                case .vizio:
+                    if device.vizioTokenSaved {
+                        Label("Paired", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    } else {
+                        Text("4-digit PIN pairing")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                case .sony:
+                    if device.sonyPaired {
+                        Label("Paired", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    } else {
+                        Text("4-digit PIN or Pre-Shared Key")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                case .hisense:
+                    if device.hisensePaired {
+                        Label("Paired", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    } else {
+                        Text("4-digit PIN pairing")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                case .philips:
+                    if device.servicePort == 1925 {
+                        Label("Instant Control (HTTP)", systemImage: "bolt.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                    } else if device.philipsPaired {
+                        Label("Paired", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    } else {
+                        Text("4-digit PIN pairing (JointSpace v6)")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                case .panasonic:
+                    if !device.os.contains("PIN") {
+                        Label("Instant Control (No PIN)", systemImage: "bolt.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                    } else if device.panasonicPaired {
+                        Label("Paired", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    } else {
+                        Text("4-digit PIN pairing (Encrypted)")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                case .vestel:
+                    Label("Instant Control (No PIN)", systemImage: "bolt.fill")
+                        .font(.caption2)
+                        .foregroundColor(.green.opacity(0.9))
+                case .sharp:
+                    if !device.os.contains("Login") {
+                        Label("Instant Control (Port 10002)", systemImage: "bolt.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                    } else if device.sharpPaired {
+                        Label("Signed In", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green.opacity(0.9))
+                        Button("Unpair") {
+                            Task { await controller.unpair(device: device) }
+                        }
+                        .platformLinkButton(color: .red)
+                        .font(.caption2)
+                    } else {
+                        Text("AQUOS Remote Control login")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+            .padding(.leading, 30)
+        }
+        .padding(.vertical, 2)
     }
 
     // MARK: - Pairing / TV Authorization Sheet

@@ -1,6 +1,10 @@
 import Foundation
 import Network
 import Darwin
+#if os(macOS)
+import CoreWLAN
+import SystemConfiguration
+#endif
 
 /// Unified LAN discovery for Apple TV, Samsung Tizen, LG webOS, Roku, Amazon Fire TV,
 /// Android/Google TV, Vizio SmartCast, and Sony Bravia.
@@ -217,8 +221,21 @@ final class DeviceDiscovery {
         return found
     }
 
+    /// Rejects non-Apple-TV Apple devices (Macs, iPhones, iPads, HomePods) that advertise
+    /// AirPlay Receiver (:7000) and Companion Link (:49153).
+    static func isExcludedNonAppleTVModel(_ model: String) -> Bool {
+        let lower = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return false }
+        if lower.hasPrefix("appletv") { return false }
+        let excludedPrefixes = ["mac", "imac", "iphone", "ipad", "ipod", "audioaccessory", "watch", "realitydevice"]
+        return excludedPrefixes.contains { lower.hasPrefix($0) }
+    }
+
     private static func probeAppleTV(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
         guard let info = await AirPlayMRPClient.probeDeviceInfo(host: host, port: 7000, timeoutSeconds: timeoutSeconds) else {
+            return nil
+        }
+        if isExcludedNonAppleTVModel(info.model) {
             return nil
         }
         let isAppleTV = info.model.hasPrefix("AppleTV")
@@ -780,8 +797,8 @@ final class DeviceDiscovery {
         }.value
     }
 
-    /// Returns unique `/24` IPv4 prefixes (e.g. `"192.168.1"`) for active private LAN interfaces on this Mac.
-    private static func localPrivateSubnetPrefixes() -> [String] {
+    /// Returns unique `/24` IPv4 prefixes (e.g. `"192.168.1"`) for active private LAN interfaces on this device.
+    static func localPrivateSubnetPrefixes() -> [String] {
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return [] }
         defer { freeifaddrs(first) }
@@ -808,6 +825,72 @@ final class DeviceDiscovery {
             cursor = current.pointee.ifa_next
         }
         return Array(prefixes)
+    }
+
+    /// Best-effort, zero-permission display name for the current local network (Wi-Fi SSID when
+    /// available without redaction, or a descriptive local DNS domain name). Returns `nil` when
+    /// the OS redacts the SSID and no descriptive local domain is advertised.
+    static func currentNetworkDisplayName() -> String? {
+        #if os(macOS)
+        if let ssid = sanitizeNetworkNameCandidate(CWWiFiClient.shared().interface()?.ssid()) {
+            return ssid
+        }
+        if let store = SCDynamicStoreCreate(nil, "DansTVRemote" as CFString, nil, nil),
+           let dns = SCDynamicStoreCopyValue(store, "State:/Network/Global/DNS" as CFString) as? [String: Any] {
+            if let domain = sanitizeDNSDomainCandidate(dns["DomainName"] as? String) {
+                return domain
+            }
+            if let searchDomains = dns["SearchDomains"] as? [String] {
+                for domain in searchDomains {
+                    if let candidate = sanitizeDNSDomainCandidate(domain) {
+                        return candidate
+                    }
+                }
+            }
+        }
+        #endif
+        return nil
+    }
+
+    static func sanitizeNetworkNameCandidate(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        if lower == "<redacted>" || lower == "redacted" || lower == "unknown" {
+            return nil
+        }
+        return trimmed
+    }
+
+    static func sanitizeDNSDomainCandidate(_ raw: String?) -> String? {
+        guard let cleaned = raw?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))),
+              !cleaned.isEmpty else { return nil }
+        let lower = cleaned.lowercased()
+        let genericExact: Set<String> = [
+            "local", "localdomain", "lan", "home", "home.arpa", "arpa",
+            "dhcp", "internal", "intranet", "corp", "router", "invalid", "example"
+        ]
+        if genericExact.contains(lower) { return nil }
+        let genericSuffixes = [
+            "attlocal.net", "comcast.net", "xfinity.com", "spectrum.com",
+            "charter.com", "verizon.net", "cox.net", "frontiernet.net",
+            "centurylink.net", "optimum.net", "suddenlink.net", "mediacombb.net",
+            "in-addr.arpa"
+        ]
+        if genericSuffixes.contains(where: { lower == $0 || lower.hasSuffix(".\($0)") }) {
+            return nil
+        }
+        // Strip trailing generic local suffixes like ".lan" or ".local" for a cleaner label
+        for suffix in [".local", ".lan", ".localdomain", ".home.arpa", ".internal"] {
+            if lower.hasSuffix(suffix) {
+                let stem = String(cleaned.dropLast(suffix.count))
+                if !stem.isEmpty && !genericExact.contains(stem.lowercased()) {
+                    return stem
+                }
+                return nil
+            }
+        }
+        return cleaned
     }
 
     /// Reads private IPv4 neighbors from the local ARP cache on macOS so TVs on mDNS/SSDP-filtered routers are found automatically.
