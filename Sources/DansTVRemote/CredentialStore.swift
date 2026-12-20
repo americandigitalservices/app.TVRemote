@@ -31,12 +31,14 @@ final class CredentialStore {
     private let devicesFile: URL
     private let appOrderFile: URL
     private let deviceGroupsFile: URL
+    private let deviceNamesFile: URL
 
     private(set) var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
     private(set) var knownHosts: [String] = []
     private(set) var cachedDevicesById: [String: CachedTVDevice] = [:]
     private(set) var appOrderByDeviceId: [String: [String]] = [:]
     private(set) var groupMetadata = DeviceGroupMetadata()
+    private(set) var customDeviceNamesById: [String: String] = [:]
 
     init(directory: URL? = nil) {
         let base = directory ?? PlatformStorage.defaultConfigDirectory
@@ -46,6 +48,7 @@ final class CredentialStore {
         self.devicesFile = base.appendingPathComponent("known_devices.json")
         self.appOrderFile = base.appendingPathComponent("app_order.json")
         self.deviceGroupsFile = base.appendingPathComponent("device_groups.json")
+        self.deviceNamesFile = base.appendingPathComponent("device_names.json")
         load()
     }
 
@@ -71,6 +74,10 @@ final class CredentialStore {
         if let data = try? Data(contentsOf: deviceGroupsFile),
            let decoded = try? JSONDecoder().decode(DeviceGroupMetadata.self, from: data) {
             groupMetadata = decoded
+        }
+        if let data = try? Data(contentsOf: deviceNamesFile),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            customDeviceNamesById = decoded
         }
     }
 
@@ -158,6 +165,23 @@ final class CredentialStore {
         try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(groupMetadata) {
             try? data.write(to: deviceGroupsFile, options: [.atomic])
+        }
+    }
+
+    func customDeviceName(for deviceId: String) -> String? {
+        customDeviceNamesById[deviceId]
+    }
+
+    func setCustomDeviceName(_ name: String?, for deviceId: String) {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            customDeviceNamesById.removeValue(forKey: deviceId)
+        } else {
+            customDeviceNamesById[deviceId] = trimmed
+        }
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(customDeviceNamesById) {
+            try? data.write(to: deviceNamesFile, options: [.atomic])
         }
     }
 

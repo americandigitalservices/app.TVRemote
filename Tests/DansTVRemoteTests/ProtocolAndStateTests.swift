@@ -708,4 +708,35 @@ final class ProtocolAndStateTests: XCTestCase {
         reloaded.setCustomGroupName("   ", forSubnet: "192.168.1")
         XCTAssertNil(reloaded.customGroupName(forSubnet: "192.168.1"))
     }
+
+    func testCustomDeviceNamePersistenceAndReset() {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DansTVRemoteDeviceNameTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CredentialStore(directory: tempDir)
+        store.setCustomDeviceName("  Basement Cinema  ", for: "roku-1")
+
+        let reloaded = CredentialStore(directory: tempDir)
+        XCTAssertEqual(reloaded.customDeviceName(for: "roku-1"), "Basement Cinema")
+
+        let device = TVDevice(
+            id: "roku-1",
+            name: reloaded.customDeviceName(for: "roku-1") ?? "Roku Ultra",
+            discoveredName: "Roku Ultra",
+            isCustomName: reloaded.customDeviceName(for: "roku-1") != nil,
+            address: "192.168.1.44",
+            platform: .roku,
+            model: "Roku Ultra",
+            os: "Roku OS 16"
+        )
+        XCTAssertEqual(device.name, "Basement Cinema")
+        XCTAssertEqual(device.originalName, "Roku Ultra")
+        XCTAssertTrue(device.isCustomName)
+
+        // Clearing custom name restores default discovered name
+        reloaded.setCustomDeviceName("   ", for: "roku-1")
+        let afterReset = CredentialStore(directory: tempDir)
+        XCTAssertNil(afterReset.customDeviceName(for: "roku-1"))
+    }
 }

@@ -573,10 +573,13 @@ final class RemoteController: ObservableObject {
         var map: [String: TVDevice] = replaceAll ? [:] : Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
         for ep in found {
             let stored = store.credentials(for: ep.deviceId)
+            let customName = store.customDeviceName(for: ep.deviceId)
             let defaultFireADB = stored?.fireTVUseADB ?? (ep.platform == .fireTV && ep.adbAvailable && stored?.fireTVClientToken == nil && ep.model.contains("ADB"))
             let dev = TVDevice(
                 id: ep.deviceId,
-                name: ep.name,
+                name: customName ?? ep.name,
+                discoveredName: ep.name,
+                isCustomName: customName != nil,
                 address: ep.host,
                 platform: ep.platform,
                 model: ep.model,
@@ -615,6 +618,17 @@ final class RemoteController: ObservableObject {
             statusMessage = "Reset group name to default"
         } else {
             statusMessage = "Renamed group to \(trimmed)"
+        }
+    }
+
+    func renameDevice(_ device: TVDevice, customName: String) {
+        let trimmed = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.setCustomDeviceName(trimmed.isEmpty ? nil : trimmed, for: device.id)
+        refreshDeviceFlags()
+        if trimmed.isEmpty {
+            statusMessage = "Reset TV name to \(device.originalName)"
+        } else {
+            statusMessage = "Renamed TV to \(trimmed)"
         }
     }
 
@@ -1179,6 +1193,11 @@ final class RemoteController: ObservableObject {
         devices = devices.map { dev in
             var copy = dev
             let stored = store.credentials(for: dev.id)
+            let original = dev.originalName
+            let customName = store.customDeviceName(for: dev.id)
+            copy.discoveredName = original
+            copy.name = customName ?? original
+            copy.isCustomName = (customName != nil)
             copy.companionPaired = stored?.companion != nil
             copy.airplayPaired = stored?.airplay != nil
             copy.samsungTokenSaved = dev.servicePort == 8000 ? SamsungEncryptedClient.isEncryptedToken(stored?.samsungToken) : (stored?.samsungToken != nil)
@@ -1200,6 +1219,7 @@ final class RemoteController: ObservableObject {
             copy.connected = connectedDevice?.id == dev.id
             return copy
         }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         if let activeId = connectedDevice?.id, let refreshed = devices.first(where: { $0.id == activeId }) {
             connectedDevice = refreshed
         }

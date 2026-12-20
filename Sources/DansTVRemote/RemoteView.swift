@@ -155,6 +155,8 @@ struct RemoteView: View {
     @State private var pinInput = ""
     @State private var editingGroupId: String? = nil
     @State private var editingGroupName = ""
+    @State private var editingDeviceId: String? = nil
+    @State private var editingDeviceName = ""
     @State private var appSearch = ""
     @State private var draggingAppId: String?
     @State private var lastFeedback: String? = nil
@@ -1908,6 +1910,8 @@ struct RemoteView: View {
         .onDisappear {
             editingGroupId = nil
             editingGroupName = ""
+            editingDeviceId = nil
+            editingDeviceName = ""
         }
     }
 
@@ -2012,6 +2016,7 @@ struct RemoteView: View {
                 Spacer(minLength: 4)
 
                 Button {
+                    editingDeviceId = nil
                     editingGroupName = group.isCustomName ? group.name : ""
                     editingGroupId = group.id
                 } label: {
@@ -2055,7 +2060,24 @@ struct RemoteView: View {
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 4)
+                Button {
+                    editingGroupId = nil
+                    if editingDeviceId == device.id {
+                        editingDeviceId = nil
+                    } else {
+                        editingDeviceName = device.isCustomName ? device.name : ""
+                        editingDeviceId = device.id
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11))
+                        .foregroundColor(editingDeviceId == device.id ? .accentColor : .secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Rename TV")
                 if controller.connectedDevice?.id == device.id {
                     Button("Disconnect") {
                         Task { await controller.disconnect() }
@@ -2076,6 +2098,49 @@ struct RemoteView: View {
                     .controlSize(.small)
                     .buttonStyle(.borderedProminent)
                 }
+            }
+
+            if editingDeviceId == device.id {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        TextField(device.originalName, text: $editingDeviceName)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
+                            .onSubmit {
+                                controller.renameDevice(device, customName: editingDeviceName)
+                                editingDeviceId = nil
+                            }
+                        Button {
+                            controller.renameDevice(device, customName: editingDeviceName)
+                            editingDeviceId = nil
+                        } label: {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.green)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Save TV name")
+
+                        Button {
+                            editingDeviceId = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Cancel")
+                    }
+
+                    if device.isCustomName {
+                        Button("Reset to default (\(device.originalName))") {
+                            controller.renameDevice(device, customName: "")
+                            editingDeviceId = nil
+                        }
+                        .platformLinkButton()
+                        .font(.caption2)
+                    }
+                }
+                .padding(.leading, 30)
+                .padding(.top, 2)
             }
 
             // Per-platform status & secondary actions

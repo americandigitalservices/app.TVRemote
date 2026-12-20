@@ -90,8 +90,15 @@ struct TVCapabilities: OptionSet, Equatable {
 struct TVDevice: Identifiable, Codable, Equatable {
     let id: String
     var name: String
+    var discoveredName: String? = nil
+    var isCustomName: Bool = false
     let address: String
     var platform: TVPlatform = .appleTV
+
+    /// Original name reported by the TV during discovery (falls back to `name` if not separately recorded).
+    var originalName: String {
+        discoveredName ?? name
+    }
     var model: String
     var os: String
     var companionPort: UInt16 = 49153
