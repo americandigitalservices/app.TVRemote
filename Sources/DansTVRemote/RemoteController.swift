@@ -155,6 +155,7 @@ final class RemoteController: ObservableObject {
     @Published var isConnecting = false
     @Published var devices: [TVDevice] = []
     @Published var deviceGroups: [TVDeviceGroup] = []
+    @Published var hiddenDeviceCount: Int = 0
     @Published var connectedDevice: TVDevice?
     private(set) var activeLocalSubnets: Set<String> = Set(DeviceDiscovery.localPrivateSubnetPrefixes())
     @Published var isAirPlayConnected = false
@@ -264,6 +265,7 @@ final class RemoteController: ObservableObject {
     }
 
     init() {
+        self.hiddenDeviceCount = store.hiddenDeviceIds.count
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         #if os(macOS)
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
@@ -491,6 +493,7 @@ final class RemoteController: ObservableObject {
         }
         if explicit.isEmpty && !store.knownHosts.isEmpty {
             let quickFound = await DeviceDiscovery.scan(knownHosts: [], explicitHosts: store.knownHosts)
+                .filter { !store.isDeviceHidden($0.deviceId) }
             if !quickFound.isEmpty {
                 for ep in quickFound {
                     store.rememberDevice(CachedTVDevice(
@@ -513,7 +516,15 @@ final class RemoteController: ObservableObject {
         }
 
         let scanResult = await DeviceDiscovery.scanDetailed(knownHosts: store.knownHosts, explicitHosts: explicit)
-        let found = scanResult.endpoints
+        var found = scanResult.endpoints
+        if !explicit.isEmpty {
+            for ep in found where store.isDeviceHidden(ep.deviceId) {
+                store.unhideDevice(ep.deviceId)
+            }
+            hiddenDeviceCount = store.hiddenDeviceIds.count
+        } else {
+            found = found.filter { !store.isDeviceHidden($0.deviceId) }
+        }
         for ep in found {
             let existingMac = store.cachedDevicesById[ep.deviceId]?.macAddress
             store.rememberDevice(CachedTVDevice(
@@ -532,8 +543,22 @@ final class RemoteController: ObservableObject {
         }
         combinedFound.append(contentsOf: found)
         if explicit.isEmpty {
-            // Preserve previously paired TVs that are currently asleep/powered off under their real brand & name
             let liveIds = Set(combinedFound.map(\.deviceId))
+            // Auto-clean stale unverified port-5555 ADB cache entries (e.g. PTZ cameras) and AirPlay Macs
+            for cached in Array(store.cachedDevicesById.values) where !liveIds.contains(cached.deviceId) {
+                let isExcludedApple = cached.platform == .appleTV && DeviceDiscovery.isExcludedNonAppleTVModel(cached.model)
+                let cachedSubnet = TVDeviceGroup.subnetKey(forAddress: cached.host)
+                let isStaleUnverifiedADB = cached.deviceId.hasPrefix("firetv-adb-")
+                    && (store.credentials(for: cached.deviceId) == nil || activeLocalSubnets.contains(cachedSubnet))
+                if isExcludedApple || isStaleUnverifiedADB {
+                    store.forgetCachedDevice(cached.deviceId)
+                    if isStaleUnverifiedADB {
+                        store.removeCredentials(for: cached.deviceId)
+                    }
+                }
+            }
+
+            // Preserve previously paired TVs that are currently asleep/powered off under their real brand & name
             for cached in store.cachedPairedDevices() where !liveIds.contains(cached.deviceId) {
                 if cached.platform == .appleTV && DeviceDiscovery.isExcludedNonAppleTVModel(cached.model) {
                     continue
@@ -630,6 +655,25 @@ final class RemoteController: ObservableObject {
         } else {
             statusMessage = "Renamed TV to \(trimmed)"
         }
+    }
+
+    func hideDevice(_ device: TVDevice) async {
+        if connectedDevice?.id == device.id {
+            await disconnect()
+        }
+        store.hideDevice(device.id)
+        store.forgetCachedDevice(device.id)
+        hiddenDeviceCount = store.hiddenDeviceIds.count
+        devices.removeAll { $0.id == device.id }
+        rebuildDeviceGroups()
+        statusMessage = "Hidden \(device.name)"
+    }
+
+    func unhideAllDevices() {
+        store.unhideAllDevices()
+        hiddenDeviceCount = 0
+        statusMessage = "Restored hidden devices — rescanning..."
+        Task { await scanDevices() }
     }
 
     private func rebuildDeviceGroups() {

@@ -32,6 +32,7 @@ final class CredentialStore {
     private let appOrderFile: URL
     private let deviceGroupsFile: URL
     private let deviceNamesFile: URL
+    private let hiddenDevicesFile: URL
 
     private(set) var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
     private(set) var knownHosts: [String] = []
@@ -39,6 +40,7 @@ final class CredentialStore {
     private(set) var appOrderByDeviceId: [String: [String]] = [:]
     private(set) var groupMetadata = DeviceGroupMetadata()
     private(set) var customDeviceNamesById: [String: String] = [:]
+    private(set) var hiddenDeviceIds: Set<String> = []
 
     init(directory: URL? = nil) {
         let base = directory ?? PlatformStorage.defaultConfigDirectory
@@ -49,6 +51,7 @@ final class CredentialStore {
         self.appOrderFile = base.appendingPathComponent("app_order.json")
         self.deviceGroupsFile = base.appendingPathComponent("device_groups.json")
         self.deviceNamesFile = base.appendingPathComponent("device_names.json")
+        self.hiddenDevicesFile = base.appendingPathComponent("hidden_devices.json")
         load()
     }
 
@@ -78,6 +81,10 @@ final class CredentialStore {
         if let data = try? Data(contentsOf: deviceNamesFile),
            let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
             customDeviceNamesById = decoded
+        }
+        if let data = try? Data(contentsOf: hiddenDevicesFile),
+           let decoded = try? JSONDecoder().decode([String].self, from: data) {
+            hiddenDeviceIds = Set(decoded)
         }
     }
 
@@ -113,7 +120,49 @@ final class CredentialStore {
     }
 
     func cachedPairedDevices() -> [CachedTVDevice] {
-        cachedDevicesById.values.filter { credentialsByDeviceId[$0.deviceId] != nil }
+        cachedDevicesById.values.filter {
+            credentialsByDeviceId[$0.deviceId] != nil && !hiddenDeviceIds.contains($0.deviceId)
+        }
+    }
+
+    func forgetCachedDevice(_ deviceId: String) {
+        guard let removed = cachedDevicesById.removeValue(forKey: deviceId) else { return }
+        saveCachedDevices()
+        let stillUsed = cachedDevicesById.values.contains { $0.host == removed.host }
+        if !stillUsed, let idx = knownHosts.firstIndex(of: removed.host) {
+            knownHosts.remove(at: idx)
+            try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(knownHosts) {
+                try? data.write(to: hostsFile, options: [.atomic])
+            }
+        }
+    }
+
+    func isDeviceHidden(_ deviceId: String) -> Bool {
+        hiddenDeviceIds.contains(deviceId)
+    }
+
+    func hideDevice(_ deviceId: String) {
+        hiddenDeviceIds.insert(deviceId)
+        saveHiddenDevices()
+    }
+
+    func unhideDevice(_ deviceId: String) {
+        guard hiddenDeviceIds.remove(deviceId) != nil else { return }
+        saveHiddenDevices()
+    }
+
+    func unhideAllDevices() {
+        guard !hiddenDeviceIds.isEmpty else { return }
+        hiddenDeviceIds.removeAll()
+        saveHiddenDevices()
+    }
+
+    private func saveHiddenDevices() {
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(Array(hiddenDeviceIds).sorted()) {
+            try? data.write(to: hiddenDevicesFile, options: [.atomic])
+        }
     }
 
     private func saveCachedDevices() {

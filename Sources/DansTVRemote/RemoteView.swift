@@ -1883,6 +1883,23 @@ struct RemoteView: View {
                 #endif
             }
 
+            if controller.hiddenDeviceCount > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "eye.slash")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Text("\(controller.hiddenDeviceCount) hidden device\(controller.hiddenDeviceCount == 1 ? "" : "s")")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Button("Show Hidden") {
+                        controller.unhideAllDevices()
+                    }
+                    .platformLinkButton()
+                    .font(.caption2)
+                }
+            }
+
             Divider()
 
             HStack(spacing: 6) {
@@ -2328,6 +2345,13 @@ struct RemoteView: View {
                             .foregroundColor(.secondary)
                     }
                 }
+                Spacer(minLength: 4)
+                Button("Hide") {
+                    Task { await controller.hideDevice(device) }
+                }
+                .platformLinkButton(color: .secondary)
+                .font(.caption2)
+                .help("Hide this device from the list")
             }
             .padding(.leading, 30)
         }

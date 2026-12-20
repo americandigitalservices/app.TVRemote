@@ -739,4 +739,50 @@ final class ProtocolAndStateTests: XCTestCase {
         let afterReset = CredentialStore(directory: tempDir)
         XCTAssertNil(afterReset.customDeviceName(for: "roku-1"))
     }
+
+    func testHiddenDevicePersistenceForgetAndUnhideAll() {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DansTVRemoteHiddenTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CredentialStore(directory: tempDir)
+        let cached = CachedTVDevice(
+            deviceId: "firetv-adb-192.168.1.99",
+            name: "Fire TV (192.168.1.99)",
+            host: "192.168.1.99",
+            platform: .fireTV,
+            model: "Fire TV (ADB)",
+            os: "Fire OS",
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: 8080,
+            macAddress: nil,
+            adbAvailable: true
+        )
+        store.rememberDevice(cached)
+        var creds = StoredDeviceCredentials()
+        creds.platform = .fireTV
+        store.setCredentials(creds, for: cached.deviceId)
+        XCTAssertEqual(store.cachedPairedDevices().count, 1)
+
+        store.hideDevice(cached.deviceId)
+        XCTAssertTrue(store.isDeviceHidden(cached.deviceId))
+        XCTAssertTrue(store.cachedPairedDevices().isEmpty)
+
+        // Verify persistence across reload
+        let reloaded = CredentialStore(directory: tempDir)
+        XCTAssertTrue(reloaded.isDeviceHidden(cached.deviceId))
+        XCTAssertTrue(reloaded.cachedPairedDevices().isEmpty)
+
+        // Forget removes cached entry and prunes unused host
+        reloaded.forgetCachedDevice(cached.deviceId)
+        XCTAssertNil(reloaded.cachedDevicesById[cached.deviceId])
+        XCTAssertFalse(reloaded.knownHosts.contains("192.168.1.99"))
+
+        // Unhide all clears hidden list and persists
+        reloaded.unhideAllDevices()
+        let afterUnhide = CredentialStore(directory: tempDir)
+        XCTAssertTrue(afterUnhide.hiddenDeviceIds.isEmpty)
+        XCTAssertFalse(afterUnhide.isDeviceHidden(cached.deviceId))
+    }
 }
