@@ -157,6 +157,9 @@ struct RemoteView: View {
     @State private var editingGroupName = ""
     @State private var editingDeviceId: String? = nil
     @State private var editingDeviceName = ""
+    @State private var collapsedGroupIds: Set<String> = Set(
+        UserDefaults.standard.stringArray(forKey: "collapsedDeviceGroupIds") ?? []
+    )
     @State private var appSearch = ""
     @State private var draggingAppId: String?
     @State private var lastFeedback: String? = nil
@@ -333,31 +336,26 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $showDevicePicker) {
             NavigationStack {
-                ScrollView {
-                    devicePickerPopover
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                }
-                .background(Color(red: 0.09, green: 0.09, blue: 0.11).ignoresSafeArea())
-                .navigationTitle("Nearby TVs")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            Task { await controller.scanDevices() }
-                        } label: {
-                            if controller.isScanning {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "arrow.clockwise")
+                mobileDevicePickerList
+                    .navigationTitle("Nearby TVs")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                Task { await controller.scanDevices() }
+                            } label: {
+                                if controller.isScanning {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                }
                             }
+                            .disabled(controller.isScanning)
                         }
-                        .disabled(controller.isScanning)
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { showDevicePicker = false }
+                        }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { showDevicePicker = false }
-                    }
-                }
             }
             .preferredColorScheme(.dark)
             .task {
@@ -1932,14 +1930,54 @@ struct RemoteView: View {
         }
     }
 
+    private func isGroupCollapsed(_ groupId: String) -> Bool {
+        collapsedGroupIds.contains(groupId)
+    }
+
+    private func toggleGroupCollapsed(_ groupId: String) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if collapsedGroupIds.contains(groupId) {
+                collapsedGroupIds.remove(groupId)
+            } else {
+                collapsedGroupIds.insert(groupId)
+                if let group = controller.deviceGroups.first(where: { $0.id == groupId }),
+                   group.devices.contains(where: { $0.id == editingDeviceId }) {
+                    editingDeviceId = nil
+                }
+            }
+        }
+        UserDefaults.standard.set(Array(collapsedGroupIds), forKey: "collapsedDeviceGroupIds")
+    }
+
+    #if os(iOS)
+    private func canUnpair(_ device: TVDevice) -> Bool {
+        switch device.platform {
+        case .appleTV: return device.companionPaired
+        case .samsung: return device.samsungTokenSaved
+        case .fireTV, .androidTV: return device.fireTVTokenSaved || device.androidTVPaired || device.fireTVUseADB
+        case .lg: return device.lgClientKeySaved
+        case .vizio: return device.vizioTokenSaved
+        case .sony: return device.sonyPaired
+        case .hisense: return device.hisensePaired
+        case .philips: return device.servicePort != 1925 && device.philipsPaired
+        case .panasonic: return device.os.contains("PIN") && device.panasonicPaired
+        case .sharp: return device.os.contains("Login") && device.sharpPaired
+        case .roku, .vestel: return false
+        }
+    }
+    #endif
+
     private var deviceGroupsList: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(controller.deviceGroups) { group in
+                let collapsed = isGroupCollapsed(group.id)
                 VStack(alignment: .leading, spacing: 6) {
                     deviceGroupHeader(group)
 
-                    ForEach(group.devices) { device in
-                        devicePickerRow(device)
+                    if !collapsed {
+                        ForEach(group.devices) { device in
+                            devicePickerRow(device)
+                        }
                     }
                 }
                 .padding(8)
@@ -1954,6 +1992,441 @@ struct RemoteView: View {
             }
         }
     }
+
+    #if os(iOS)
+    private var mobileDevicePickerList: some View {
+        List {
+            if controller.devices.isEmpty {
+                Section {
+                    if controller.localNetworkDenied {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Local Network permission is turned off. Enable it in Settings → Privacy & Security → Local Network so Dan's TV Remote can find TVs on your Wi-Fi.")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                            Button("Open iOS Settings") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(controller.isScanning ? "Scanning Wi-Fi & local network..." : "No TVs discovered yet.")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                            if controller.isDemoMode {
+                                Button("Exit Demo TV") {
+                                    showDevicePicker = false
+                                    Task { await controller.disconnect() }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            } else {
+                                Button("Try Demo TV") {
+                                    showDevicePicker = false
+                                    Task { await controller.connectDemoTV() }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                .listRowBackground(Color.white.opacity(0.06))
+            } else {
+                ForEach(controller.deviceGroups) { group in
+                    Section {
+                        if !isGroupCollapsed(group.id) {
+                            ForEach(group.devices) { device in
+                                mobileDeviceRow(device)
+                                    .listRowBackground(
+                                        controller.connectedDevice?.id == device.id
+                                            ? Color.green.opacity(0.10)
+                                            : Color.white.opacity(0.06)
+                                    )
+                            }
+                        }
+                    } header: {
+                        deviceGroupHeader(group)
+                            .textCase(nil)
+                    }
+                }
+            }
+
+            if controller.hiddenDeviceCount > 0 {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "eye.slash")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text("\(controller.hiddenDeviceCount) hidden device\(controller.hiddenDeviceCount == 1 ? "" : "s")")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Button("Show Hidden") {
+                            controller.unhideAllDevices()
+                        }
+                        .font(.subheadline.weight(.medium))
+                    }
+                }
+                .listRowBackground(Color.white.opacity(0.06))
+            }
+
+            Section {
+                HStack(spacing: 8) {
+                    TextField("Manual IP (any supported TV)", text: $manualIP)
+                        .font(.subheadline)
+                        .keyboardType(.numbersAndPunctuation)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onSubmit {
+                            guard !manualIP.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                            Task { await controller.scanDevices(manualHost: manualIP) }
+                        }
+                    Button("Find") {
+                        Task { await controller.scanDevices(manualHost: manualIP) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(manualIP.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } header: {
+                Text("Add by IP")
+            } footer: {
+                Text("Tap a TV to connect or pair. Swipe right to rename or switch modes, swipe left to disconnect, unpair, or hide — or press & hold any TV.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            .listRowBackground(Color.white.opacity(0.06))
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color(red: 0.09, green: 0.09, blue: 0.11).ignoresSafeArea())
+        .refreshable {
+            await controller.scanDevices()
+        }
+        .onDisappear {
+            editingGroupId = nil
+            editingGroupName = ""
+            editingDeviceId = nil
+            editingDeviceName = ""
+        }
+    }
+
+    private func mobileStatusLine(for device: TVDevice) -> (text: String, color: Color)? {
+        let isConnected = controller.connectedDevice?.id == device.id
+        if isConnected {
+            if device.platform == .appleTV && controller.isAirPlayConnected {
+                return ("Connected • Now Playing Active", .green.opacity(0.95))
+            }
+            return ("Connected", .green.opacity(0.95))
+        }
+        switch device.platform {
+        case .appleTV:
+            if device.companionPaired {
+                return (device.airplayPaired ? "Paired" : "Paired • Swipe right for AirPlay", .green.opacity(0.85))
+            }
+            return ("Tap to Pair (4-digit PIN)", .secondary)
+        case .samsung:
+            if device.samsungTokenSaved {
+                return (device.servicePort == 8000 ? "Paired" : "Authorized", .green.opacity(0.85))
+            }
+            return (device.servicePort == 8000 ? "Tap to Pair (4-digit PIN)" : "Tap to Allow on TV", .secondary)
+        case .roku:
+            return ("Ready (No PIN needed)", .green.opacity(0.85))
+        case .fireTV, .androidTV:
+            let mode = device.fireTVUseADB ? "ADB" : "Native PIN"
+            return (device.paired ? "Ready • Mode: \(mode)" : "Tap to Pair • Mode: \(mode)", device.paired ? .green.opacity(0.85) : .secondary)
+        case .lg:
+            return device.lgClientKeySaved ? ("Authorized", .green.opacity(0.85)) : ("Tap to Allow on TV", .secondary)
+        case .vizio, .hisense:
+            return device.paired ? ("Paired", .green.opacity(0.85)) : ("Tap to Pair (4-digit PIN)", .secondary)
+        case .sony:
+            return device.sonyPaired ? ("Paired", .green.opacity(0.85)) : ("Tap to Pair (PIN / PSK)", .secondary)
+        case .philips:
+            if device.servicePort == 1925 { return ("Instant Control (HTTP)", .green.opacity(0.85)) }
+            return device.philipsPaired ? ("Paired", .green.opacity(0.85)) : ("Tap to Pair (4-digit PIN)", .secondary)
+        case .panasonic:
+            if !device.os.contains("PIN") { return ("Instant Control (No PIN)", .green.opacity(0.85)) }
+            return device.panasonicPaired ? ("Paired", .green.opacity(0.85)) : ("Tap to Pair (4-digit PIN)", .secondary)
+        case .vestel:
+            return ("Instant Control (No PIN)", .green.opacity(0.85))
+        case .sharp:
+            if !device.os.contains("Login") { return ("Instant Control (Port 10002)", .green.opacity(0.85)) }
+            return device.sharpPaired ? ("Signed In", .green.opacity(0.85)) : ("Tap to Sign In", .secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func mobileDeviceRow(_ device: TVDevice) -> some View {
+        let isConnected = controller.connectedDevice?.id == device.id
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                guard editingDeviceId != device.id else { return }
+                if isConnected {
+                    showDevicePicker = false
+                } else if device.paired {
+                    showDevicePicker = false
+                    Task { await controller.connect(device: device) }
+                } else {
+                    showDevicePicker = false
+                    Task { await controller.startPairing(device: device) }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: device.platform.symbolName)
+                        .font(.system(size: 15))
+                        .foregroundColor(platformTint(device.platform))
+                        .frame(width: 28, height: 28)
+                        .background(platformTint(device.platform).opacity(0.16))
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(device.name)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                            Text(device.platform.shortBadge)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(platformTint(device.platform))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(platformTint(device.platform).opacity(0.15))
+                                .clipShape(Capsule())
+                        }
+                        Text("\(device.model) • \(device.address)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                        if let status = mobileStatusLine(for: device) {
+                            Text(status.text)
+                                .font(.caption2)
+                                .foregroundColor(status.color)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if isConnected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundColor(.green)
+                    } else if !device.paired {
+                        Text((device.platform == .samsung && device.servicePort != 8000) || device.platform == .lg ? "Allow" : "Pair")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.accentColor)
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.secondary.opacity(0.6))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if editingDeviceId == device.id {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        TextField(device.originalName, text: $editingDeviceName)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.subheadline)
+                            .onSubmit {
+                                controller.renameDevice(device, customName: editingDeviceName)
+                                editingDeviceId = nil
+                            }
+                        Button {
+                            controller.renameDevice(device, customName: editingDeviceName)
+                            editingDeviceId = nil
+                        } label: {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title3)
+                                .foregroundColor(.green)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            editingDeviceId = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.title3)
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if device.isCustomName {
+                        Button("Reset to default (\(device.originalName))") {
+                            controller.renameDevice(device, customName: "")
+                            editingDeviceId = nil
+                        }
+                        .font(.caption)
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(.vertical, 2)
+        // Swipe Right (leading edge): Rename + Platform helper (AirPlay / ADB mode)
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            Button {
+                editingGroupId = nil
+                editingDeviceName = device.isCustomName ? device.name : ""
+                editingDeviceId = device.id
+            } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            .tint(.blue)
+
+            if device.platform == .appleTV && device.companionPaired {
+                if isConnected && !controller.isAirPlayConnected {
+                    Button {
+                        Task { await controller.reconnectAirPlay() }
+                    } label: {
+                        Label("AirPlay", systemImage: "airplayvideo")
+                    }
+                    .tint(.indigo)
+                } else if !isConnected && !device.airplayPaired {
+                    Button {
+                        showDevicePicker = false
+                        Task { await controller.startPairing(device: device, target: .airplay) }
+                    } label: {
+                        Label("AirPlay", systemImage: "airplayvideo")
+                    }
+                    .tint(.indigo)
+                }
+            } else if device.platform == .fireTV || device.platform == .androidTV {
+                Button {
+                    Task { await controller.toggleFireTVADBMode(for: device) }
+                } label: {
+                    Label(
+                        device.fireTVUseADB ? "Use PIN" : "Use ADB",
+                        systemImage: device.fireTVUseADB ? "key.fill" : "terminal"
+                    )
+                }
+                .tint(.orange)
+            }
+        }
+        // Swipe Left (trailing edge): Disconnect (when connected), Unpair (when paired), Hide
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button {
+                Task { await controller.hideDevice(device) }
+            } label: {
+                Label("Hide", systemImage: "eye.slash")
+            }
+            .tint(.gray)
+
+            if canUnpair(device) {
+                Button(role: .destructive) {
+                    Task { await controller.unpair(device: device) }
+                } label: {
+                    Label("Unpair", systemImage: "link.badge.minus")
+                }
+                .tint(.red)
+            }
+
+            if isConnected {
+                Button {
+                    Task { await controller.disconnect() }
+                } label: {
+                    Label("Disconnect", systemImage: "bolt.slash.fill")
+                }
+                .tint(.orange)
+            }
+        }
+        // Long-press context menu mirroring all actions for iPad trackpad & touch discoverability
+        .contextMenu {
+            if isConnected {
+                Button {
+                    Task { await controller.disconnect() }
+                } label: {
+                    Label("Disconnect", systemImage: "bolt.slash.fill")
+                }
+            } else if device.paired {
+                Button {
+                    showDevicePicker = false
+                    Task { await controller.connect(device: device) }
+                } label: {
+                    Label("Connect", systemImage: "tv.fill")
+                }
+            } else {
+                Button {
+                    showDevicePicker = false
+                    Task { await controller.startPairing(device: device) }
+                } label: {
+                    Label(
+                        (device.platform == .samsung && device.servicePort != 8000) || device.platform == .lg ? "Allow on TV" : "Pair TV",
+                        systemImage: "link.badge.plus"
+                    )
+                }
+            }
+
+            Button {
+                editingGroupId = nil
+                editingDeviceName = device.isCustomName ? device.name : ""
+                editingDeviceId = device.id
+            } label: {
+                Label("Rename TV", systemImage: "pencil")
+            }
+
+            if device.isCustomName {
+                Button {
+                    controller.renameDevice(device, customName: "")
+                } label: {
+                    Label("Reset Name (\(device.originalName))", systemImage: "arrow.uturn.backward")
+                }
+            }
+
+            if device.platform == .appleTV && device.companionPaired {
+                if isConnected && !controller.isAirPlayConnected {
+                    Button {
+                        Task { await controller.reconnectAirPlay() }
+                    } label: {
+                        Label("Reconnect Now Playing (AirPlay)", systemImage: "airplayvideo")
+                    }
+                } else if !isConnected && !device.airplayPaired {
+                    Button {
+                        showDevicePicker = false
+                        Task { await controller.startPairing(device: device, target: .airplay) }
+                    } label: {
+                        Label("Pair AirPlay (Now Playing)", systemImage: "airplayvideo")
+                    }
+                }
+            } else if device.platform == .fireTV || device.platform == .androidTV {
+                Button {
+                    Task { await controller.toggleFireTVADBMode(for: device) }
+                } label: {
+                    Label(
+                        device.fireTVUseADB ? "Switch to Native PIN Mode" : "Switch to ADB Mode",
+                        systemImage: device.fireTVUseADB ? "key.fill" : "terminal"
+                    )
+                }
+            }
+
+            Divider()
+
+            Button {
+                Task { await controller.hideDevice(device) }
+            } label: {
+                Label("Hide Device", systemImage: "eye.slash")
+            }
+
+            if canUnpair(device) {
+                Button(role: .destructive) {
+                    Task { await controller.unpair(device: device) }
+                } label: {
+                    Label("Unpair TV", systemImage: "link.badge.minus")
+                }
+            }
+        }
+    }
+    #endif
 
     @ViewBuilder
     private func deviceGroupHeader(_ group: TVDeviceGroup) -> some View {
@@ -2003,32 +2476,57 @@ struct RemoteView: View {
             }
             .padding(.bottom, 2)
         } else {
+            let collapsed = isGroupCollapsed(group.id)
             HStack(spacing: 6) {
-                Image(systemName: group.isCurrentNetwork ? "wifi" : "network")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(group.isCurrentNetwork ? .green : .secondary)
+                Button {
+                    toggleGroupCollapsed(group.id)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .frame(width: 12)
 
-                Text(group.name)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
+                        Image(systemName: group.isCurrentNetwork ? "wifi" : "network")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(group.isCurrentNetwork ? .green : .secondary)
 
-                if !group.name.localizedCaseInsensitiveContains(group.subnetLabel) {
-                    Text(group.subnetLabel)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                        Text(group.name)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+
+                        if !group.name.localizedCaseInsensitiveContains(group.subnetLabel) {
+                            Text(group.subnetLabel)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+
+                        if group.isCurrentNetwork {
+                            Text("Current")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundColor(.green)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.green.opacity(0.16))
+                                .clipShape(Capsule())
+                        }
+
+                        if collapsed {
+                            Text("\(group.devices.count)")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Color.white.opacity(0.08))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
-
-                if group.isCurrentNetwork {
-                    Text("Current")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundColor(.green)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Color.green.opacity(0.16))
-                        .clipShape(Capsule())
-                }
+                .buttonStyle(.plain)
+                .help(collapsed ? "Expand device group" : "Collapse device group")
 
                 Spacer(minLength: 4)
 
