@@ -6,6 +6,19 @@ TEAM_ID="${TEAM_ID:-9ZXF22A8H2}"
 VERSION="${VERSION:-1.0.0}"
 RELEASE="${RELEASE:-0}"
 
+semver_to_build_number() {
+    local v="${1#v}"
+    v="${v%%-*}"
+    local major minor patch
+    IFS='.' read -r major minor patch <<< "$v"
+    major="${major:-0}"
+    minor="${minor:-0}"
+    patch="${patch:-0}"
+    echo $(( 10#$major * 10000 + 10#$minor * 100 + 10#$patch ))
+}
+
+BUILD_NUMBER="${BUILD_NUMBER:-$(semver_to_build_number "$VERSION")}"
+
 if [ "${1:-}" = "--release" ]; then
     RELEASE=1
 fi
@@ -24,6 +37,7 @@ if [ "$RELEASE" = "1" ]; then
         -archivePath "$ARCHIVE_PATH" \
         DEVELOPMENT_TEAM="$TEAM_ID" \
         MARKETING_VERSION="$VERSION" \
+        CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
         ENABLE_HARDENED_RUNTIME=YES \
         -allowProvisioningUpdates \
         archive
@@ -50,6 +64,7 @@ else
         -derivedDataPath DerivedData \
         DEVELOPMENT_TEAM="$TEAM_ID" \
         MARKETING_VERSION="$VERSION" \
+        CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
         -allowProvisioningUpdates \
         build
 
