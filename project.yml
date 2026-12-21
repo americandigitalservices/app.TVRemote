@@ -6,6 +6,11 @@ options:
     iOS: "17.0"
   xcodeVersion: "27.2"
 
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.6.0"
+
 settings:
   base:
     DEVELOPMENT_TEAM: 9ZXF22A8H2
@@ -14,7 +19,7 @@ settings:
     SWIFT_VERSION: "5.9"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     MARKETING_VERSION: "1.7.0"
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "10700"
     DEAD_CODE_STRIPPING: YES
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -29,6 +34,8 @@ targets:
       - path: Sources/DansTVRemote
       - path: Resources/Assets.xcassets
       - path: Resources/PrivacyInfo.xcprivacy
+    dependencies:
+      - package: Sparkle
     info:
       path: Resources/Info.plist
       properties:
@@ -40,6 +47,11 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSUIElement: true
         ITSAppUsesNonExemptEncryption: false
+        SUFeedURL: https://github.com/americandigitalservices/app.TVRemote/releases/latest/download/appcast.xml
+        SUPublicEDKey: Jy/DB1h6ktJv2WkiYNJzOMh+9Geuz81fUg76ifg3Vn0=
+        SUEnableAutomaticChecks: true
+        SUScheduledCheckInterval: 86400
+        SUAutomaticallyUpdate: false
         NSLocalNetworkUsageDescription: Dan's TV Remote needs local network access to discover and control smart TVs on your Wi-Fi (Apple TV, Samsung, LG, Roku, Fire TV, Google TV, Vizio, Sony, Hisense, Philips, Panasonic, Vestel, and Sharp).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -96,6 +108,7 @@ targets:
         excludes:
           - DansTVRemoteApp.swift
           - Input/**
+          - Updater/**
           - Views/RemoteWindowBridge.swift
       - path: Sources/DansTVRemoteiOS
       - path: Resources/Assets.xcassets

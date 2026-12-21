@@ -32,8 +32,10 @@
 		4591BA7EDA6908874A4CFCCD /* AppIconFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0C5DB17E51F05F070B6FB8 /* AppIconFetcher.swift */; };
 		48B3DEB6C938BFCD7B18FB70 /* BigUInt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */; };
 		49BAED25C881B7BA88D00F63 /* LGTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 227859D3702077789C22B0CF /* LGTVClient.swift */; };
+		4E6721588A5EF148019B731E /* UpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3227819E5D8C1AD6ABEE31F0 /* UpdateController.swift */; };
 		4F81DA4A4D2B31155945E93D /* SamsungEncryptedClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 095484EBAC928893B2D0A4A3 /* SamsungEncryptedClient.swift */; };
 		50D58CCA7BEC6EC95054A8B1 /* HAPCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198B61316016392F2848A070 /* HAPCrypto.swift */; };
+		518ADF872D3D488E70E2CCDA /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = AFDD205C8D60C8F6B04867B5 /* Sparkle */; };
 		57562D2968E954643BB6AAE8 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75947B4BF165EF46FCF04C17 /* Models.swift */; };
 		5B0A1189B82B9FD1A88DF125 /* PanasonicVieraClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB57EF3416D8B8BD7A9F8BB /* PanasonicVieraClient.swift */; };
 		5B4827DC9C3AC2514A92AB0B /* TVExtrasSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111FE81883B322248F467471 /* TVExtrasSheet.swift */; };
@@ -117,6 +119,7 @@
 		2A762752DBEE7002381D3A17 /* CompanionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClient.swift; sourceTree = "<group>"; };
 		31BA51AF884EB56A2A51A768 /* GlobalHotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkeyManager.swift; sourceTree = "<group>"; };
 		31EF6CBDD8044005DD9E11CF /* SharpAquosClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharpAquosClient.swift; sourceTree = "<group>"; };
+		3227819E5D8C1AD6ABEE31F0 /* UpdateController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateController.swift; sourceTree = "<group>"; };
 		322AFAA900F146C6D3CA4410 /* PlatformCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformCompat.swift; sourceTree = "<group>"; };
 		384F32DEAA27A717A2CE79B0 /* TCPConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TCPConnection.swift; sourceTree = "<group>"; };
 		3E128E476E3829F2B86681DC /* DeviceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDiscovery.swift; sourceTree = "<group>"; };
@@ -152,6 +155,17 @@
 		F469D970BDC7A749A0C6485C /* RemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFrameworksBuildPhase section */
+		4E76163F941CEFED275D94FB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				518ADF872D3D488E70E2CCDA /* Sparkle in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
 /* Begin PBXGroup section */
 		0526750FCD944AAFC2BA0B6A /* Views */ = {
 			isa = PBXGroup;
@@ -185,6 +199,14 @@
 			path = Sources/DansTVRemoteiOS;
 			sourceTree = "<group>";
 		};
+		4D241F4EC269B233A1C00E88 /* Updater */ = {
+			isa = PBXGroup;
+			children = (
+				3227819E5D8C1AD6ABEE31F0 /* UpdateController.swift */,
+			);
+			path = Updater;
+			sourceTree = "<group>";
+		};
 		53474D9A731BA999466BF653 /* DansTVRemote */ = {
 			isa = PBXGroup;
 			children = (
@@ -199,6 +221,7 @@
 				F469D970BDC7A749A0C6485C /* RemoteView.swift */,
 				72359CC2306BE3C1CE299A0E /* Input */,
 				7F6D7860E3D3BBA49E352C63 /* Protocol */,
+				4D241F4EC269B233A1C00E88 /* Updater */,
 				0526750FCD944AAFC2BA0B6A /* Views */,
 			);
 			name = DansTVRemote;
@@ -301,6 +324,7 @@
 			buildPhases = (
 				E042D74B9A4AA4AE428F8C05 /* Sources */,
 				6CF5D92778930A5A1CA5BBC3 /* Resources */,
+				4E76163F941CEFED275D94FB /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -308,6 +332,7 @@
 			);
 			name = DansTVRemote;
 			packageProductDependencies = (
+				AFDD205C8D60C8F6B04867B5 /* Sparkle */,
 			);
 			productName = DansTVRemote;
 			productReference = F3971A90DC09D03196831DE7 /* DansTVRemote.app */;
@@ -363,6 +388,9 @@
 			);
 			mainGroup = 1C70356FC000E5FB7F474111;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				BB8A44D760E03DDD320E4486 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 569078457ED763BF9824C22F /* Products */;
 			projectDirPath = "";
@@ -491,6 +519,7 @@
 				A92696BBD0B0C3B826D6E130 /* SonyBraviaClient.swift in Sources */,
 				CA0853CEAE98E2DEF87BE086 /* TCPConnection.swift in Sources */,
 				AF6FD7C83726A146C5349307 /* TVExtrasSheet.swift in Sources */,
+				4E6721588A5EF148019B731E /* UpdateController.swift in Sources */,
 				4009F71A3BBDC130BB2C63BB /* VestelTVClient.swift in Sources */,
 				64DA3A2CE82A48B22AEC09D9 /* VizioTVClient.swift in Sources */,
 			);
@@ -608,7 +637,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 10700;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 9ZXF22A8H2;
@@ -680,7 +709,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 10700;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 9ZXF22A8H2;
@@ -814,6 +843,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		BB8A44D760E03DDD320E4486 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.6.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AFDD205C8D60C8F6B04867B5 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BB8A44D760E03DDD320E4486 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 7B7B25B833D0344652AC2B23 /* Project object */;
 }

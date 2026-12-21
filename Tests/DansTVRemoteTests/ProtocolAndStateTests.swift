@@ -785,4 +785,25 @@ final class ProtocolAndStateTests: XCTestCase {
         XCTAssertTrue(afterUnhide.hiddenDeviceIds.isEmpty)
         XCTAssertFalse(afterUnhide.isDeviceHidden(cached.deviceId))
     }
+
+    #if os(macOS)
+    @MainActor
+    func testSparkleUpdaterConfigurationAndNumericBuildVersions() throws {
+        XCTAssertEqual(UpdateController.numericBuildVersion(from: "1.7.0"), "10700")
+        XCTAssertEqual(UpdateController.numericBuildVersion(from: "v1.8.2"), "10802")
+        XCTAssertEqual(UpdateController.numericBuildVersion(from: "2.0.0"), "20000")
+        XCTAssertEqual(UpdateController.numericBuildVersion(from: "1.7.0-beta1"), "10700")
+
+        let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        XCTAssertEqual(
+            info["SUFeedURL"] as? String,
+            "https://github.com/americandigitalservices/app.TVRemote/releases/latest/download/appcast.xml"
+        )
+        let pubKey = try XCTUnwrap(info["SUPublicEDKey"] as? String)
+        XCTAssertFalse(pubKey.isEmpty)
+        XCTAssertEqual(Data(base64Encoded: pubKey)?.count, 32)
+        XCTAssertEqual(info["SUEnableAutomaticChecks"] as? Bool, true)
+        XCTAssertEqual(info["SUScheduledCheckInterval"] as? Int, 86400)
+    }
+    #endif
 }

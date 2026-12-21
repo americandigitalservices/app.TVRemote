@@ -49,5 +49,15 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Dan's TV Remote needs local network access to discover and control smart TVs on your Wi-Fi (Apple TV, Samsung, LG, Roku, Fire TV, Google TV, Vizio, Sony, Hisense, Philips, Panasonic, Vestel, and Sharp).</string>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/americandigitalservices/app.TVRemote/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>Jy/DB1h6ktJv2WkiYNJzOMh+9Geuz81fUg76ifg3Vn0=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>

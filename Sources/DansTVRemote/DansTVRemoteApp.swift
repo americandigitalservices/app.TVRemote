@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isRunningUnitTests else { return }
         NSApp.setActivationPolicy(.accessory)
         Task { @MainActor in
+            _ = UpdateController.shared
             RemoteKeyboardRouter.shared.install()
             HardwareMediaKeyInterceptor.shared.startIfEnabled()
         }

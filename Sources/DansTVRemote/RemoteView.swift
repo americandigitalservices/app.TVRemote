@@ -177,6 +177,7 @@ struct RemoteView: View {
     @State private var clickpadHoldTask: Task<Void, Never>? = nil
     #endif
     #if os(macOS)
+    @ObservedObject private var updater = UpdateController.shared
     @State private var hostScreenHeight: CGFloat = NSScreen.main?.frame.height ?? 900
     @State private var mainColumnHeight: CGFloat = 580
     #endif
@@ -724,6 +725,18 @@ struct RemoteView: View {
             }
             Button("Keyboard Shortcuts...") {
                 showShortcutsSheet = true
+            }
+            if updater.isUpdaterAvailable {
+                Divider()
+                Button("Check for Updates...") {
+                    updater.checkForUpdates()
+                }
+                .disabled(!updater.canCheckForUpdates)
+                Toggle("Check for Updates Automatically", isOn: Binding(
+                    get: { updater.automaticallyChecksForUpdates },
+                    set: { updater.setAutomaticallyChecksForUpdates($0) }
+                ))
+                Text(updater.currentVersionDisplay)
             }
             #endif
             if controller.isDemoMode {
