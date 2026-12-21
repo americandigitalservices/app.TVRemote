@@ -5,7 +5,7 @@
 <h1 align="center">Dan's TV Remote</h1>
 
 <p align="center">
-  A fast, <strong>100% pure native Swift</strong> universal Wi-Fi TV remote for <strong>macOS, iPhone, and iPad</strong> — zero third-party dependencies, zero ads, zero tracking, controlling 13 smart TV ecosystems (15 local protocols) directly over your local network.
+  A fast, <strong>100% pure native Swift</strong> universal Wi-Fi TV remote for <strong>macOS, iPhone, and iPad</strong> — zero third-party protocol dependencies, zero ads, zero tracking, controlling 13 smart TV ecosystems (15 local protocols) directly over your local network.
 </p>
 
 ---
@@ -43,7 +43,7 @@
 | **Samsung Smart TV** *(2011–2013 D/E/F)* | Legacy Binary TCP (`:55000`) | On-TV Allow | — | — | Full (HDMI, Ch, Num, Color) | Yes |
 | **LG webOS** *(2014+)* | SSAP WebSocket (`:3000` / `:3001`) | On-TV Allow | Active App | Full + TV Icons | Full (Inputs, Ch, Num, Color) | Yes |
 | **LG NetCast** *(2012–2014)* | ROAP / UDAP XML (`:8080`) | 6-Digit PIN | — | — | Full (Inputs, Ch, Num, Color) | Yes |
-| **Roku** | ECP HTTP (`:8060`) | None (Instant) | Active App | Full + TV Icons | Full (HDMI, Ch, Playback) | — |
+| **Roku** | ECP-2 WebSocket + ECP HTTP (`:8060`, works in OS 14.1+ Limited Mode) | None (Instant) | Active App | Full + TV Icons | Full (HDMI, Ch, Playback) | — |
 | **Amazon Fire TV** *(Sticks, Cubes & Fire TV Edition — Insignia, Toshiba, Omni)* | Native Lightning HTTPS (`:8080`) + DIAL Wake (`:8009`) + Optional ADB | 4-Digit PIN / ADB Auth | ADB Mode | Full + Live TV Icons | Guide, Options, Playback *(+ Inputs/Ch/CC via ADB)* | Yes (SSDP MAC) |
 | **Google TV / Android TV** | Android TV Remote v2 TLS + Optional ADB | 6-Char Hex PIN | ADB Mode | Full | Full (Inputs, Ch, Num, Color) | — |
 | **Vizio SmartCast** | Local REST HTTPS (`:7345`) | 4-Digit PIN | — | Curated + Launch | Full (Inputs, Ch, Num, CC) | — |
@@ -59,9 +59,10 @@
 ## Features
 
 ### Built Once, Tailored for Every Apple Device
-* **macOS:** Custom monochrome template menu bar icon + always-on-top floating remote (`⌥⌘T` global hotkey across Spaces), side-by-side Extended TV Controls drawer, 2-finger trackpad scrolling over the clickpad, full keyboard navigation (hold arrows to repeat, `Return`, `Esc`, `Space`, `+`/`-`, `M`, `K`), optional Mac hardware media-key capture, and Launch at Login.
-* **iPhone:** Responsive layout that scales cleanly from compact phones up to Pro Max displays, unified single-finger clickpad (tap edges to navigate, hold to repeat, drag/swipe to scroll), swipeable `Remote | TV | Apps` tabs, and a pinned compact Navigation & Volume strip above Extended TV Controls.
-* **iPad:** Adaptive **3-column landscape dashboard** (Remote, Extended TV Controls, and Apps visible simultaneously) that automatically collapses into a spacious **2-column portrait layout** and supports Split View / Slide Over.
+* **macOS:** Custom monochrome template menu bar icon + always-on-top floating remote (`⌥⌘T` global hotkey across Spaces), side-by-side Extended TV Controls drawer, 2-finger trackpad scrolling over the clickpad, full keyboard navigation (hold arrows to repeat, `Return`, `Esc`, `Space`, `+`/`-`, `M`, `K`), optional Mac hardware media-key capture, Launch at Login, and **Sparkle 2** automatic updates from GitHub Releases.
+* **iPhone:** Responsive layout that scales cleanly from compact phones up to Pro Max displays, unified single-finger clickpad (tap edges to navigate, hold to repeat, drag/swipe to scroll), swipeable `Remote | TV | Apps` tabs, pinned compact Navigation & Volume strip above Extended TV Controls, and native inset-grouped TV picker with left/right swipe actions & long-press menus.
+* **iPad:** Adaptive **3-column landscape dashboard** (Remote, Extended TV Controls, and Apps visible simultaneously) that automatically collapses into a spacious **2-column portrait layout**, supports Split View / Slide Over, and uses the same swipe + long-press TV picker.
+* **Organized Multi-Network TV Picker:** Automatically groups TVs into collapsible `/24` IP blocks (current network pinned first), lets you set custom names for both individual TVs and network groups, and lets you hide/restore unwanted devices.
 
 ### Media, Apps & Input
 * **Live Now Playing:** Shows current app, artwork, title/artist, playback state, and an interactive scrub bar (with strict FIFO MRP handling on Apple TV so suspended background apps never hijack Now Playing on reload).
