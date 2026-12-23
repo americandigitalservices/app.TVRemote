@@ -60,6 +60,7 @@
 		807C956FA0D7E41BED74B74B /* GlobalHotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31BA51AF884EB56A2A51A768 /* GlobalHotkeyManager.swift */; };
 		84908C4BEA00A950D853B24C /* AndroidTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D99890E7081BBE83BB143ADD /* AndroidTVClient.swift */; };
 		856F1B0D510BB91FBB583B25 /* SonyBraviaClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 426784ADE8A4BBC31CE955BA /* SonyBraviaClient.swift */; };
+		861E7F2AF9FD1BC5E1563904 /* SettingsPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478641905BAAE8A7735B78CB /* SettingsPanelView.swift */; };
 		8723B9584ABC8910A194AFA2 /* RemoteKeyboardRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CFAF8A087DFEAAAAF5C23C /* RemoteKeyboardRouter.swift */; };
 		91BE3593CB2AFD480A38B30A /* PlatformCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322AFAA900F146C6D3CA4410 /* PlatformCompat.swift */; };
 		948695BE3CABB342F2D45FD4 /* RokuTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4971BC4B4F2F47437E473716 /* RokuTVClient.swift */; };
@@ -71,6 +72,7 @@
 		A92696BBD0B0C3B826D6E130 /* SonyBraviaClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 426784ADE8A4BBC31CE955BA /* SonyBraviaClient.swift */; };
 		AF6FD7C83726A146C5349307 /* TVExtrasSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111FE81883B322248F467471 /* TVExtrasSheet.swift */; };
 		B040F3369594AB6C080C4FFB /* NowPlayingArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */; };
+		B78D5617B4CDC60E3E62961E /* SettingsPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478641905BAAE8A7735B78CB /* SettingsPanelView.swift */; };
 		B7CA8AD3B5E78EF8A75DFF93 /* RokuTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4971BC4B4F2F47437E473716 /* RokuTVClient.swift */; };
 		B9C45C7FE73422753F7283ED /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75947B4BF165EF46FCF04C17 /* Models.swift */; };
 		BA8B1A2E0C1C49A39554094C /* LGNetCastClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ACE96AD86DEF1EBD8BCFA3E /* LGNetCastClient.swift */; };
@@ -125,6 +127,7 @@
 		3E128E476E3829F2B86681DC /* DeviceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDiscovery.swift; sourceTree = "<group>"; };
 		41FFFCBD83724D032F05C96E /* DansTVRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DansTVRemoteApp.swift; sourceTree = "<group>"; };
 		426784ADE8A4BBC31CE955BA /* SonyBraviaClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SonyBraviaClient.swift; sourceTree = "<group>"; };
+		478641905BAAE8A7735B78CB /* SettingsPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPanelView.swift; sourceTree = "<group>"; };
 		4971BC4B4F2F47437E473716 /* RokuTVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RokuTVClient.swift; sourceTree = "<group>"; };
 		73186A3DC87809A195D461F8 /* HisenseVIDAAClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HisenseVIDAAClient.swift; sourceTree = "<group>"; };
 		75947B4BF165EF46FCF04C17 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -174,6 +177,7 @@
 				C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */,
 				0ED2999024A52AF65BAB04BA /* RemoteControls.swift */,
 				11193A3141743CF7345F2F66 /* RemoteWindowBridge.swift */,
+				478641905BAAE8A7735B78CB /* SettingsPanelView.swift */,
 				111FE81883B322248F467471 /* TVExtrasSheet.swift */,
 			);
 			path = Views;
@@ -468,6 +472,7 @@
 				4F81DA4A4D2B31155945E93D /* SamsungEncryptedClient.swift in Sources */,
 				74BC0A6252215BEFF06AAAC3 /* SamsungLegacyClient.swift in Sources */,
 				03652ACB5F151563177BBB95 /* SamsungTVClient.swift in Sources */,
+				861E7F2AF9FD1BC5E1563904 /* SettingsPanelView.swift in Sources */,
 				6B15A00F96F227BF6E4C6B43 /* SharpAquosClient.swift in Sources */,
 				856F1B0D510BB91FBB583B25 /* SonyBraviaClient.swift in Sources */,
 				C3A3B24EF5716B793E389C0B /* TCPConnection.swift in Sources */,
@@ -515,6 +520,7 @@
 				7A54824EDD585828B98FAF29 /* SamsungEncryptedClient.swift in Sources */,
 				392D6D18F1248DB08A6A4A74 /* SamsungLegacyClient.swift in Sources */,
 				6EC55279E6513C2EC831B3F7 /* SamsungTVClient.swift in Sources */,
+				B78D5617B4CDC60E3E62961E /* SettingsPanelView.swift in Sources */,
 				046D3CC5AFBB70C9AFEF34BB /* SharpAquosClient.swift in Sources */,
 				A92696BBD0B0C3B826D6E130 /* SonyBraviaClient.swift in Sources */,
 				CA0853CEAE98E2DEF87BE086 /* TCPConnection.swift in Sources */,
@@ -637,7 +643,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10800;
+				CURRENT_PROJECT_VERSION = 10900;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 9ZXF22A8H2;
@@ -660,7 +666,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.8.0;
+				MARKETING_VERSION = 1.9.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -709,7 +715,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10800;
+				CURRENT_PROJECT_VERSION = 10900;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 9ZXF22A8H2;
@@ -726,7 +732,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.8.0;
+				MARKETING_VERSION = 1.9.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
