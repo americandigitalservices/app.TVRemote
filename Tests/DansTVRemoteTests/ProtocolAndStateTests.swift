@@ -806,4 +806,18 @@ final class ProtocolAndStateTests: XCTestCase {
         XCTAssertEqual(info["SUScheduledCheckInterval"] as? Int, 86400)
     }
     #endif
+
+    func testAppInfoMetadataPointsToPublicGitHubRepo() {
+        XCTAssertEqual(AppInfoMetadata.appName, "Dan's TV Remote")
+        XCTAssertEqual(
+            AppInfoMetadata.githubURL.absoluteString,
+            "https://github.com/americandigitalservices/app.TVRemote"
+        )
+        XCTAssertEqual(
+            AppInfoMetadata.releasesURL.absoluteString,
+            "https://github.com/americandigitalservices/app.TVRemote/releases"
+        )
+        XCTAssertEqual(AppInfoMetadata.supportedBrandNames.count, 13)
+        XCTAssertTrue(AppInfoMetadata.versionSummary.hasPrefix("Version "))
+    }
 }

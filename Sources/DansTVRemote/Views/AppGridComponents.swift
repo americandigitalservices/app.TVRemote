@@ -79,63 +79,6 @@ struct AppTileView: View {
     }
 }
 
-#if os(macOS)
-struct KeyboardShortcutsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    private let rows: [(key: String, action: String)] = [
-        ("↑ ↓ ← →", "Navigate (hold to scroll)"),
-        ("Return", "Select"),
-        ("Esc / ⌫", "Back (hold for Home)"),
-        ("H", "TV / Home (hold = Control Center)"),
-        ("Space", "Play / Pause"),
-        ("[  /  ]", "Skip Back / Forward 10s"),
-        ("+  /  −", "Volume Up / Down"),
-        ("M", "Mute (HDMI-CEC)"),
-        ("K", "Toggle Live Keyboard"),
-        ("⌥⌘T", "Toggle Floating Remote (Global)"),
-        ("2-Finger Scroll", "Touchpad swipe over clickpad"),
-        ("Mac Media Keys", "Volume, Mute, Play, Skip (focused)"),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Keyboard & Trackpad Shortcuts", systemImage: "keyboard")
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Button("Done") { dismiss() }
-                    .controlSize(.small)
-            }
-
-            Divider()
-
-            VStack(spacing: 6) {
-                ForEach(rows, id: \.key) { row in
-                    HStack {
-                        Text(row.action)
-                            .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.85))
-                        Spacer()
-                        Text(row.key)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.white.opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .frame(width: 310)
-        .background(Color(red: 0.11, green: 0.11, blue: 0.13))
-        .foregroundColor(.white)
-        .environment(\.colorScheme, .dark)
-    }
-}
-#endif
-
 struct AppDropDelegate: DropDelegate {
     let targetAppId: String
     @Binding var draggingAppId: String?

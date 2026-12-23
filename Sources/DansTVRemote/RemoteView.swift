@@ -148,7 +148,7 @@ struct RemoteView: View {
     }()
     @State private var showDevicePicker = false
     @State private var showKeyboardBar = false
-    @State private var showShortcutsSheet = false
+    @State private var activeSettingsTab: SettingsPanelTab? = nil
     @State private var showTVExtrasPanel = CommandLine.arguments.contains("--demo-extras")
     @State private var textInput = ""
     @State private var manualIP = ""
@@ -177,7 +177,6 @@ struct RemoteView: View {
     @State private var clickpadHoldTask: Task<Void, Never>? = nil
     #endif
     #if os(macOS)
-    @ObservedObject private var updater = UpdateController.shared
     @State private var hostScreenHeight: CGFloat = NSScreen.main?.frame.height ?? 900
     @State private var mainColumnHeight: CGFloat = 580
     #endif
@@ -284,8 +283,8 @@ struct RemoteView: View {
         .sheet(isPresented: $controller.isPairingInProgress) {
             pairingSheet
         }
-        .sheet(isPresented: $showShortcutsSheet) {
-            KeyboardShortcutsSheet()
+        .sheet(item: $activeSettingsTab) { tab in
+            SettingsPanelView(controller: controller, initialTab: tab)
         }
         #else
         ZStack {
@@ -369,6 +368,9 @@ struct RemoteView: View {
             pairingSheet
                 .presentationDetents([.medium])
                 .preferredColorScheme(.dark)
+        }
+        .sheet(item: $activeSettingsTab) { tab in
+            SettingsPanelView(controller: controller, initialTab: tab)
         }
         #endif
     }
@@ -691,69 +693,16 @@ struct RemoteView: View {
             if controller.currentCapabilities.contains(.inputSource) {
                 Button("Switch Input / Source") { controller.sendCommand("input_source") }
             }
-            #if os(macOS)
             Divider()
-            Toggle("Launch at Login", isOn: Binding(
-                get: { controller.launchAtLogin },
-                set: { controller.setLaunchAtLogin($0) }
-            ))
-            Toggle("Global Hotkey (⌥⌘T)", isOn: Binding(
-                get: { controller.globalHotkeyEnabled },
-                set: { controller.setGlobalHotkeyEnabled($0) }
-            ))
-            Toggle("Hardware Media Keys", isOn: Binding(
-                get: { controller.hardwareMediaKeysEnabled },
-                set: { controller.setHardwareMediaKeysEnabled($0) }
-            ))
-            if controller.hardwareMediaKeysEnabled && !controller.isAccessibilityGranted {
-                Button("Grant Accessibility Permission...") {
-                    controller.requestAccessibilityForMediaKeys()
-                }
+            Button {
+                activeSettingsTab = .settings
+            } label: {
+                Label("Settings...", systemImage: "gearshape")
             }
-            Menu("Clickpad Scroll Speed") {
-                ForEach(ScrollSpeed.allCases) { speed in
-                    Button {
-                        controller.setScrollSpeed(speed)
-                    } label: {
-                        if controller.scrollSpeed == speed {
-                            Label(speed.rawValue, systemImage: "checkmark")
-                        } else {
-                            Text(speed.rawValue)
-                        }
-                    }
-                }
-            }
-            Button("Keyboard Shortcuts...") {
-                showShortcutsSheet = true
-            }
-            if updater.isUpdaterAvailable {
-                Divider()
-                Button("Check for Updates...") {
-                    updater.checkForUpdates()
-                }
-                .disabled(!updater.canCheckForUpdates)
-                Toggle("Check for Updates Automatically", isOn: Binding(
-                    get: { updater.automaticallyChecksForUpdates },
-                    set: { updater.setAutomaticallyChecksForUpdates($0) }
-                ))
-                Text(updater.currentVersionDisplay)
-            }
-            #endif
-            if controller.isDemoMode {
-                Divider()
-                Button("Exit Demo TV") {
-                    Task { await controller.disconnect() }
-                }
-            } else if let dev = controller.connectedDevice, dev.platform != .roku {
-                Divider()
-                Button("Unpair \(dev.name)", role: .destructive) {
-                    Task { await controller.unpair(device: dev) }
-                }
-            } else if controller.connectedDevice == nil {
-                Divider()
-                Button("Try Demo TV") {
-                    Task { await controller.connectDemoTV() }
-                }
+            Button {
+                activeSettingsTab = .about
+            } label: {
+                Label("About Dan's TV Remote", systemImage: "info.circle")
             }
             #if os(macOS)
             Divider()
