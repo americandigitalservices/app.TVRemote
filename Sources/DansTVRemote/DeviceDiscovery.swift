@@ -32,8 +32,8 @@ final class DeviceDiscovery {
         let localNetworkDenied: Bool
     }
 
-    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555, 55000, 36669, 1926, 1925, 56789]
-    private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008, 10002]
+    private static let sweepPorts: [UInt16] = [8001, 7000, 8060, 3001, 3000, 6466, 7345, 8080, 8009, 5555, 55000, 36669, 1926, 1925, 56789, 1400, 60128, 55001, 9741]
+    private static let explicitExtraPorts: [UInt16] = [80, 9000, 60000, 8008, 10002, 23, 56001]
 
     static func scan(
         knownHosts: [String],
@@ -83,7 +83,7 @@ final class DeviceDiscovery {
             priorityHosts.formUnion(bonjourResult.hosts)
             priorityHosts.formUnion(ssdpResult.hosts)
             priorityHosts.formUnion(arpHosts)
-            let priorityPorts = sweepPorts + [80, 9000, 60000, 10002]
+            let priorityPorts = sweepPorts + [80, 9000, 60000, 10002, 23, 56001]
             let extraOpen = await probeOpenPorts(
                 hosts: priorityHosts,
                 ports: priorityPorts,
@@ -161,6 +161,13 @@ final class DeviceDiscovery {
         let checkPanasonic = openPorts.contains(55000)
         let checkVestel = verifiedOpenPorts.contains(56789)
         let checkSharp = verifiedOpenPorts.contains(10002)
+        // AV Receivers & Soundbars
+        let checkDenon = verifiedOpenPorts.contains(23) || verifiedOpenPorts.contains(8080) || openPorts.contains(80) || !ssdpLocations.isEmpty
+        let checkYamaha = openPorts.contains(80)
+        let checkSonos = verifiedOpenPorts.contains(1400) || openPorts.contains(1400)
+        let checkOnkyo = verifiedOpenPorts.contains(60128)
+        let checkSamsungSB = verifiedOpenPorts.contains(55001) || verifiedOpenPorts.contains(56001)
+        let checkLGSB = verifiedOpenPorts.contains(9741)
 
         async let appleTask: DiscoveredEndpoint? = checkApple ? probeAppleTV(host: host, timeoutSeconds: timeout) : nil
         async let samsungTask: DiscoveredEndpoint? = checkSamsung ? probeSamsung(host: host, verifiedOpenPorts: verifiedOpenPorts, ssdpLocations: ssdpLocations, timeoutSeconds: timeout) : nil
@@ -174,9 +181,18 @@ final class DeviceDiscovery {
         async let panasonicTask: DiscoveredEndpoint? = checkPanasonic ? probePanasonic(host: host, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
         async let vestelTask: DiscoveredEndpoint? = checkVestel ? probeVestel(host: host, ssdpLocations: ssdpLocations, ssdpMac: ssdpMac, timeoutSeconds: timeout) : nil
         async let sharpTask: DiscoveredEndpoint? = checkSharp ? probeSharp(host: host, timeoutSeconds: timeout) : nil
+        async let denonTask: DiscoveredEndpoint? = checkDenon ? probeAudioReceiver(DenonMarantzClient.probeDeviceInfo(host: host, ssdpLocations: ssdpLocations, timeoutSeconds: timeout), host: host, ssdpMac: ssdpMac) : nil
+        async let yamahaTask: DiscoveredEndpoint? = checkYamaha ? probeAudioReceiver(YamahaMusicCastClient.probeDeviceInfo(host: host, port: 80, timeoutSeconds: timeout), host: host, ssdpMac: ssdpMac) : nil
+        async let sonosTask: DiscoveredEndpoint? = checkSonos ? probeAudioReceiver(SonosClient.probeDeviceInfo(host: host, port: 1400, timeoutSeconds: timeout), host: host, ssdpMac: ssdpMac) : nil
+        async let onkyoTask: DiscoveredEndpoint? = checkOnkyo ? probeAudioReceiver(OnkyoPioneerClient.probeDeviceInfo(host: host, port: 60128, timeoutSeconds: timeout), host: host, ssdpMac: ssdpMac) : nil
+        async let samsungSBTask: DiscoveredEndpoint? = checkSamsungSB ? probeAudioReceiver(SamsungSoundbarClient.probeDeviceInfo(host: host, port: verifiedOpenPorts.contains(56001) ? 56001 : 55001, timeoutSeconds: timeout), host: host, ssdpMac: ssdpMac) : nil
+        async let lgSBTask: DiscoveredEndpoint? = checkLGSB ? probeAudioReceiver(LGSoundbarClient.probeDeviceInfo(host: host, port: 9741, timeoutSeconds: timeout), host: host, ssdpMac: ssdpMac) : nil
 
         let (apple, samsung, roku, lg, vizio, sony, android, hisense, philips, panasonic, vestel, sharp) = await (
             appleTask, samsungTask, rokuTask, lgTask, vizioTask, sonyTask, androidTask, hisenseTask, philipsTask, panasonicTask, vestelTask, sharpTask
+        )
+        let (denon, yamaha, sonos, onkyo, samsungSB, lgSB) = await (
+            denonTask, yamahaTask, sonosTask, onkyoTask, samsungSBTask, lgSBTask
         )
 
         var found: [DiscoveredEndpoint] = []
@@ -195,7 +211,14 @@ final class DeviceDiscovery {
         if let vestel, found.isEmpty { found.append(vestel) }
         if let hisense, found.isEmpty { found.append(hisense) }
         if let sharp, found.isEmpty { found.append(sharp) }
-        // Only accept a generic port-only LG match if no other TV brand already claimed this IP
+        // Audio receivers & soundbars (specific device fingerprints)
+        if let sonos { found.append(sonos) }
+        if let denon, found.isEmpty { found.append(denon) }
+        if let yamaha, found.isEmpty { found.append(yamaha) }
+        if let onkyo, found.isEmpty { found.append(onkyo) }
+        if let samsungSB, found.isEmpty { found.append(samsungSB) }
+        if let lgSB, found.isEmpty { found.append(lgSB) }
+        // Only accept a generic port-only LG match if no other TV/audio brand already claimed this IP
         if let lg {
             if !lg.deviceId.hasPrefix("lg-") || found.isEmpty {
                 found.append(lg)
@@ -589,6 +612,27 @@ final class DeviceDiscovery {
         return nil
     }
 
+    private static func probeAudioReceiver(
+        _ infoTask: @autoclosure () async -> AudioReceiverDeviceInfo?,
+        host: String,
+        ssdpMac: String?
+    ) async -> DiscoveredEndpoint? {
+        guard let info = await infoTask() else { return nil }
+        return DiscoveredEndpoint(
+            name: info.name,
+            host: host,
+            platform: info.platform,
+            model: info.model,
+            os: info.os,
+            deviceId: info.id,
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: info.port,
+            macAddress: ssdpMac ?? info.macAddress,
+            adbAvailable: false
+        )
+    }
+
     private static func probeSony(host: String, timeoutSeconds: TimeInterval) async -> DiscoveredEndpoint? {
         guard let info = await SonyBraviaClient.probeDeviceInfo(host: host, port: 80, timeoutSeconds: min(1.4, timeoutSeconds)) else {
             return nil
@@ -955,6 +999,8 @@ final class DeviceDiscovery {
                 "urn:samsung.com:device:RemoteControlReceiver:1",
                 "urn:lge-com:service:webos-second-screen:1",
                 "urn:dial-multiscreen-org:service:dial:1",
+                "urn:schemas-upnp-org:device:ZonePlayer:1",
+                "urn:schemas-upnp-org:device:MediaRenderer:1",
                 "ssdp:all",
             ]
             for st in targets {

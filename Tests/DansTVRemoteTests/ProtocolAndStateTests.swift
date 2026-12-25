@@ -817,7 +817,7 @@ final class ProtocolAndStateTests: XCTestCase {
             AppInfoMetadata.releasesURL.absoluteString,
             "https://github.com/americandigitalservices/app.TVRemote/releases"
         )
-        XCTAssertEqual(AppInfoMetadata.supportedBrandNames.count, 13)
+        XCTAssertEqual(AppInfoMetadata.supportedBrandNames.count, 19)
         XCTAssertTrue(AppInfoMetadata.versionSummary.hasPrefix("Version "))
     }
 }

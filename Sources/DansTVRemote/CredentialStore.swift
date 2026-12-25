@@ -33,6 +33,7 @@ final class CredentialStore {
     private let deviceGroupsFile: URL
     private let deviceNamesFile: URL
     private let hiddenDevicesFile: URL
+    private let linkedAudioFile: URL
 
     private(set) var credentialsByDeviceId: [String: StoredDeviceCredentials] = [:]
     private(set) var knownHosts: [String] = []
@@ -41,6 +42,7 @@ final class CredentialStore {
     private(set) var groupMetadata = DeviceGroupMetadata()
     private(set) var customDeviceNamesById: [String: String] = [:]
     private(set) var hiddenDeviceIds: Set<String> = []
+    private(set) var linkedAudioDeviceIdByTVId: [String: String] = [:]
 
     init(directory: URL? = nil) {
         let base = directory ?? PlatformStorage.defaultConfigDirectory
@@ -52,6 +54,7 @@ final class CredentialStore {
         self.deviceGroupsFile = base.appendingPathComponent("device_groups.json")
         self.deviceNamesFile = base.appendingPathComponent("device_names.json")
         self.hiddenDevicesFile = base.appendingPathComponent("hidden_devices.json")
+        self.linkedAudioFile = base.appendingPathComponent("linked_audio.json")
         load()
     }
 
@@ -85,6 +88,10 @@ final class CredentialStore {
         if let data = try? Data(contentsOf: hiddenDevicesFile),
            let decoded = try? JSONDecoder().decode([String].self, from: data) {
             hiddenDeviceIds = Set(decoded)
+        }
+        if let data = try? Data(contentsOf: linkedAudioFile),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            linkedAudioDeviceIdByTVId = decoded
         }
     }
 
@@ -219,6 +226,22 @@ final class CredentialStore {
 
     func customDeviceName(for deviceId: String) -> String? {
         customDeviceNamesById[deviceId]
+    }
+
+    func linkedAudioDeviceId(for tvDeviceId: String) -> String? {
+        linkedAudioDeviceIdByTVId[tvDeviceId]
+    }
+
+    func setLinkedAudioDeviceId(_ audioDeviceId: String?, for tvDeviceId: String) {
+        if let audioDeviceId, !audioDeviceId.isEmpty {
+            linkedAudioDeviceIdByTVId[tvDeviceId] = audioDeviceId
+        } else {
+            linkedAudioDeviceIdByTVId.removeValue(forKey: tvDeviceId)
+        }
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(linkedAudioDeviceIdByTVId) {
+            try? data.write(to: linkedAudioFile, options: [.atomic])
+        }
     }
 
     func setCustomDeviceName(_ name: String?, for deviceId: String) {

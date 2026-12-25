@@ -166,6 +166,30 @@ final class RemoteController: ObservableObject {
     @Published var errorMessage: String?
     @Published var localNetworkDenied = false
     @Published var isDemoMode = false
+    @Published var linkedAudioDeviceIdByTVId: [String: String] = [:]
+
+    var availableAudioDevices: [TVDevice] {
+        devices.filter { $0.platform.isAudioDevice }
+    }
+
+    var linkedAudioDeviceForConnectedTV: TVDevice? {
+        guard let tv = connectedDevice, !tv.platform.isAudioDevice,
+              let audioId = linkedAudioDeviceIdByTVId[tv.id] ?? store.linkedAudioDeviceId(for: tv.id) else {
+            return nil
+        }
+        return devices.first(where: { $0.id == audioId && $0.platform.isAudioDevice })
+    }
+
+    func setLinkedAudioDevice(_ audioDeviceId: String?, for tvId: String) {
+        store.setLinkedAudioDeviceId(audioDeviceId, for: tvId)
+        linkedAudioDeviceIdByTVId = store.linkedAudioDeviceIdByTVId
+        if let audioId = audioDeviceId,
+           let audio = devices.first(where: { $0.id == audioId }) {
+            statusMessage = "Volume routed to \(audio.name)"
+        } else {
+            statusMessage = "Volume routed to TV"
+        }
+    }
 
     static let demoDeviceId = "demo-virtual-tv"
     private var demoVolume = 42
@@ -266,6 +290,7 @@ final class RemoteController: ObservableObject {
 
     init() {
         self.hiddenDeviceCount = store.hiddenDeviceIds.count
+        self.linkedAudioDeviceIdByTVId = store.linkedAudioDeviceIdByTVId
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         #if os(macOS)
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
@@ -741,6 +766,9 @@ final class RemoteController: ObservableObject {
                     return
                 }
                 resolvedTarget = .sharpLogin
+            case .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
+                await connect(device: device)
+                return
             }
         }
 
@@ -1301,6 +1329,37 @@ final class RemoteController: ObservableObject {
             await connectVestel(device: device)
         case .sharp:
             await connectSharp(device: device)
+        case .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
+            await connectAudioDevice(device: device)
+        }
+    }
+
+    private func connectAudioDevice(device: TVDevice) async {
+        await disconnect()
+        isConnecting = true
+        defer { isConnecting = false }
+
+        var connected = device
+        connected.connected = true
+        connectedDevice = connected
+        UserDefaults.standard.set(device.id, forKey: lastDeviceKey)
+        store.rememberDevice(CachedTVDevice(
+            deviceId: device.id,
+            name: device.originalName,
+            host: device.address,
+            platform: device.platform,
+            model: device.model,
+            os: device.os,
+            companionPort: 0,
+            airplayPort: 0,
+            servicePort: device.servicePort,
+            macAddress: device.macAddress,
+            adbAvailable: false
+        ))
+        statusMessage = "Connected to \(device.name) (\(device.platform.shortBadge))"
+        if device.platform == .sonos {
+            let sonos = SonosClient(host: device.address, port: device.servicePort == 0 ? 1400 : device.servicePort, rinconId: device.id)
+            nowPlaying = await sonos.fetchNowPlaying()
         }
     }
 
@@ -2234,6 +2293,10 @@ final class RemoteController: ObservableObject {
 
     func sendButtonDown(_ command: CompanionHidCommand) {
         guard let device = connectedDevice else { return }
+        if (command == .volumeUp || command == .volumeDown), linkedAudioDeviceForConnectedTV != nil {
+            sendCommand(command == .volumeUp ? "volume_up" : "volume_down")
+            return
+        }
         if device.platform != .appleTV {
             if let action = Self.mapHidToCommandName(command) {
                 if device.platform == .roku, let roku = rokuClient {
@@ -2255,6 +2318,9 @@ final class RemoteController: ObservableObject {
 
     func sendButtonUp(_ command: CompanionHidCommand) {
         guard let device = connectedDevice else { return }
+        if (command == .volumeUp || command == .volumeDown), linkedAudioDeviceForConnectedTV != nil {
+            return
+        }
         if device.platform != .appleTV {
             if device.platform == .roku,
                let action = Self.mapHidToCommandName(command),
@@ -2287,6 +2353,19 @@ final class RemoteController: ObservableObject {
         }
         if isDemoMode {
             handleDemoCommand(action)
+            return
+        }
+
+        // Route Volume +/- and Mute to the TV's linked AVR / Soundbar when configured
+        if (action == "volume_up" || action == "volume_down" || action == "mute"),
+           let linkedAudio = linkedAudioDeviceForConnectedTV {
+            Task {
+                do {
+                    try await AudioDeviceDispatcher.sendCommand(action, to: linkedAudio)
+                } catch {
+                    errorMessage = "\(linkedAudio.name) audio failed: \(error.localizedDescription)"
+                }
+            }
             return
         }
 
@@ -2580,6 +2659,21 @@ final class RemoteController: ObservableObject {
                     errorMessage = "Sharp command failed: \(error.localizedDescription)"
                 }
             }
+
+        case .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
+            Task {
+                do {
+                    try await AudioDeviceDispatcher.sendCommand(action, to: device)
+                    if action == "turn_on" { statusMessage = "Powering on \(device.name)..." }
+                    if action == "turn_off" { statusMessage = "Powering off \(device.name)..." }
+                    if device.platform == .sonos && (action == "play" || action == "pause" || action == "play_pause" || action == "next" || action == "previous") {
+                        let sonos = SonosClient(host: device.address, port: device.servicePort == 0 ? 1400 : device.servicePort, rinconId: device.id)
+                        nowPlaying = await sonos.fetchNowPlaying()
+                    }
+                } catch {
+                    errorMessage = "\(device.platform.shortBadge) command failed: \(error.localizedDescription)"
+                }
+            }
         }
     }
 
@@ -2588,6 +2682,16 @@ final class RemoteController: ObservableObject {
         guard let device = connectedDevice else { return }
         if isDemoMode {
             handleDemoCommand("mute")
+            return
+        }
+        if let linkedAudio = linkedAudioDeviceForConnectedTV {
+            Task {
+                do {
+                    try await AudioDeviceDispatcher.sendCommand("mute", to: linkedAudio)
+                } catch {
+                    errorMessage = "\(linkedAudio.name) mute failed: \(error.localizedDescription)"
+                }
+            }
             return
         }
         if device.platform != .appleTV {
@@ -3027,7 +3131,8 @@ final class RemoteController: ObservableObject {
                     for _ in 0..<removedCount { try? await andr.sendBackspace() }
                 }
             }
-        case .vizio, .sony, .hisense, .philips, .panasonic, .vestel, .sharp:
+        case .vizio, .sony, .hisense, .philips, .panasonic, .vestel, .sharp,
+             .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
             liveTextLastSent = newText
         }
     }
@@ -3083,7 +3188,8 @@ final class RemoteController: ObservableObject {
                 for _ in 0..<max(prevLen, 1) { try? await andr.sendBackspace() }
                 statusMessage = "Cleared text"
             }
-        case .vizio, .sony, .hisense, .philips, .panasonic, .vestel, .sharp:
+        case .vizio, .sony, .hisense, .philips, .panasonic, .vestel, .sharp,
+             .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
             statusMessage = "Cleared text"
         }
     }
@@ -3133,7 +3239,8 @@ final class RemoteController: ObservableObject {
         case .philips:
             guard let ph = philipsClient else { return }
             list = await ph.fetchApps()
-        case .panasonic, .vestel, .sharp:
+        case .panasonic, .vestel, .sharp,
+             .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
             list = []
         }
 
@@ -3220,7 +3327,8 @@ final class RemoteController: ObservableObject {
                 case .philips:
                     guard let ph = philipsClient else { return }
                     try await ph.launchApp(appId: app.id)
-                case .panasonic, .vestel, .sharp:
+                case .panasonic, .vestel, .sharp,
+                     .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
                     break
                 }
                 statusMessage = "Launched \(app.name)"

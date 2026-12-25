@@ -47,7 +47,8 @@ enum AppInfoMetadata {
 
     static let supportedBrandNames: [String] = [
         "Apple TV", "Samsung", "LG", "Roku", "Fire TV", "Google TV",
-        "Vizio", "Sony", "Hisense", "Philips", "Panasonic", "Vestel", "Sharp"
+        "Vizio", "Sony", "Hisense", "Philips", "Panasonic", "Vestel", "Sharp",
+        "Denon/Marantz", "Yamaha", "Sonos", "Onkyo/Pioneer", "Samsung Audio", "LG Audio"
     ]
 }
 
@@ -317,12 +318,32 @@ struct SettingsPanelView: View {
                             .controlSize(.small)
                             .buttonStyle(.bordered)
 
-                            if dev.platform != .roku {
+                            if dev.platform != .roku && !dev.platform.isAudioDevice {
                                 Button("Unpair TV", role: .destructive) {
                                     Task { await controller.unpair(device: dev) }
                                 }
                                 .controlSize(.small)
                                 .buttonStyle(.bordered)
+                            }
+                        }
+
+                        if !dev.platform.isAudioDevice && !controller.availableAudioDevices.isEmpty {
+                            Divider().background(Color.white.opacity(0.08))
+                            VStack(alignment: .leading, spacing: 6) {
+                                Label("Linked Audio Output (Vol ± / Mute)", systemImage: "hifispeaker.fill")
+                                    .font(.system(size: 12, weight: .medium))
+                                Picker("Linked Audio Output", selection: Binding(
+                                    get: { controller.linkedAudioDeviceForConnectedTV?.id ?? "" },
+                                    set: { newId in
+                                        controller.setLinkedAudioDevice(newId.isEmpty ? nil : newId, for: dev.id)
+                                    }
+                                )) {
+                                    Text("TV Built-in Audio").tag("")
+                                    ForEach(controller.availableAudioDevices) { audio in
+                                        Text("\(audio.name) (\(audio.platform.shortBadge))").tag(audio.id)
+                                    }
+                                }
+                                .labelsHidden()
                             }
                         }
                     } else {
@@ -451,7 +472,7 @@ struct SettingsPanelView: View {
                     .stroke(Color.white.opacity(0.08), lineWidth: 1)
             )
 
-            settingsCard(title: "Supported TV Ecosystems (13 Brands)", icon: "wifi") {
+            settingsCard(title: "Supported Ecosystems (13 TVs + 6 Audio)", icon: "wifi") {
                 Text(AppInfoMetadata.supportedBrandNames.joined(separator: " • "))
                     .font(.caption)
                     .foregroundColor(.white.opacity(0.82))

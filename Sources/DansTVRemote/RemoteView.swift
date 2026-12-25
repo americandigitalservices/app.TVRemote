@@ -1768,6 +1768,12 @@ struct RemoteView: View {
         case .panasonic: return Color(red: 0.20, green: 0.45, blue: 0.92)
         case .vestel: return Color(red: 0.92, green: 0.36, blue: 0.32)
         case .sharp: return Color(red: 0.96, green: 0.28, blue: 0.28)
+        case .denonMarantz: return Color(red: 0.92, green: 0.68, blue: 0.24)
+        case .yamaha: return Color(red: 0.56, green: 0.36, blue: 0.96)
+        case .sonos: return Color(red: 0.94, green: 0.94, blue: 0.96)
+        case .onkyoPioneer: return Color(red: 0.96, green: 0.52, blue: 0.22)
+        case .samsungSoundbar: return Color(red: 0.30, green: 0.62, blue: 1.0)
+        case .lgSoundbar: return Color(red: 0.94, green: 0.25, blue: 0.45)
         }
     }
 
@@ -1924,7 +1930,7 @@ struct RemoteView: View {
         case .philips: return device.servicePort != 1925 && device.philipsPaired
         case .panasonic: return device.os.contains("PIN") && device.panasonicPaired
         case .sharp: return device.os.contains("Login") && device.sharpPaired
-        case .roku, .vestel: return false
+        case .roku, .vestel, .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar: return false
         }
     }
     #endif
@@ -2120,6 +2126,8 @@ struct RemoteView: View {
         case .sharp:
             if !device.os.contains("Login") { return ("Instant Control (Port 10002)", .green.opacity(0.85)) }
             return device.sharpPaired ? ("Signed In", .green.opacity(0.85)) : ("Tap to Sign In", .secondary)
+        case .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
+            return ("Audio Receiver / Soundbar (No PIN)", .green.opacity(0.85))
         }
     }
 
@@ -2804,6 +2812,10 @@ struct RemoteView: View {
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }
+                case .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
+                    Label("Audio Receiver / Soundbar (No PIN)", systemImage: "hifispeaker.fill")
+                        .font(.caption2)
+                        .foregroundColor(.green.opacity(0.9))
                 }
                 Spacer(minLength: 4)
                 Button("Hide") {

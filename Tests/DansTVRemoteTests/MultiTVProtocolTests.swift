@@ -1086,4 +1086,66 @@ final class MultiTVProtocolTests: XCTestCase {
         XCTAssertTrue(SharpAquosClient.isValidAquosProbeReply("1\r").valid)
         XCTAssertFalse(SharpAquosClient.isValidAquosProbeReply("HTTP/1.1 400").valid)
     }
+
+    // MARK: - AV Receivers & Soundbars (Denon/Marantz, Yamaha, Sonos, Onkyo/Pioneer, Samsung & LG Soundbars)
+
+    func testAudioReceiverAndSoundbarProtocolsAndLinkedAudioPersistence() throws {
+        // 1. Denon / Marantz AVR
+        let denonXML = "<Device_Info><FriendlyName>Theater Denon</FriendlyName><ModelName>AVR-X3800H</ModelName><MacAddress>001122334455</MacAddress></Device_Info>"
+        let denonInfo = try XCTUnwrap(DenonMarantzClient.parseSSDPOrDeviceXML(denonXML, host: "192.168.1.90"))
+        XCTAssertEqual(denonInfo.name, "Theater Denon")
+        XCTAssertEqual(denonInfo.platform, .denonMarantz)
+        XCTAssertEqual(DenonMarantzClient.mapCommandToAVRCode("volume_up"), "MVUP")
+        XCTAssertEqual(DenonMarantzClient.mapCommandToAVRCode("turn_off"), "PWSTANDBY")
+
+        // 2. Yamaha MusicCast
+        let yamahaJSON = Data(#"{"response_code":0,"model_name":"RX-V6A","device_id":"00A0DE123456","api_version":2.08}"#.utf8)
+        let yamahaInfo = try XCTUnwrap(YamahaMusicCastClient.parseDeviceInfoJSON(yamahaJSON, host: "192.168.1.91"))
+        XCTAssertEqual(yamahaInfo.name, "Yamaha RX-V6A")
+        XCTAssertEqual(yamahaInfo.platform, .yamaha)
+        XCTAssertEqual(YamahaMusicCastClient.mapCommandToYXCPath("volume_up"), "/YamahaExtendedControl/v1/main/setVolume?volume=up&step=3")
+
+        // 3. Sonos
+        let sonosXML = "<root><device><roomName>Living Room</roomName><modelName>Sonos Arc</modelName><UDN>uuid:RINCON_000E5812345601400</UDN><softwareVersion>16.1</softwareVersion></device></root>"
+        let sonosInfo = try XCTUnwrap(SonosClient.parseDeviceDescriptionXML(sonosXML, host: "192.168.1.92"))
+        XCTAssertEqual(sonosInfo.name, "Living Room (Sonos)")
+        XCTAssertEqual(sonosInfo.id, "RINCON_000E5812345601400")
+        let soap = SonosClient.buildSOAPEnvelope(service: "urn:schemas-upnp-org:service:RenderingControl:1", action: "SetRelativeVolume", body: "<Adjustment>3</Adjustment>")
+        XCTAssertTrue(soap.contains("u:SetRelativeVolume"))
+
+        // 4. Onkyo / Pioneer eISCP
+        let eiscp = OnkyoPioneerClient.buildEISCPPacket(command: "MVLUP")
+        XCTAssertEqual(String(decoding: eiscp.prefix(4), as: UTF8.self), "ISCP")
+        XCTAssertEqual(eiscp.count, 16 + 8)
+        let onkyoInfo = try XCTUnwrap(OnkyoPioneerClient.parseECNResponse("!1ECNTX-NR6100/60128/DX/0009B0112233", host: "192.168.1.93"))
+        XCTAssertEqual(onkyoInfo.name, "Onkyo TX-NR6100")
+        XCTAssertEqual(OnkyoPioneerClient.mapCommandToEISCP("mute"), "AMTTG")
+
+        // 5. Samsung Soundbar WAM
+        let encodedUIC = SamsungSoundbarClient.encodeUICCommand("<name>SetVolume</name><p type=\"dec\" name=\"volume\" val=\"15\"/>")
+        XCTAssertTrue(encodedUIC.contains("%3Cname%3ESetVolume%3C/name%3E"))
+        XCTAssertFalse(encodedUIC.contains("%2F"))
+        let sbXML = "<UIC><response result=\"ok\"><spkname><![CDATA[Living Room Q990]]></spkname></response></UIC>"
+        let sbInfo = try XCTUnwrap(SamsungSoundbarClient.parseSpkNameXML(sbXML, host: "192.168.1.94"))
+        XCTAssertEqual(sbInfo.name, "Living Room Q990")
+
+        // 6. LG Soundbar Temescal AES-256-CBC round-trip
+        let lgJSON = #"{"cmd":"set","data":{"i_vol":22},"msg":"SPK_LIST_VIEW_INFO"}"#
+        let lgFrame = try LGSoundbarClient.encryptPacket(lgJSON)
+        XCTAssertEqual(lgFrame.first, 0x10)
+        let cipherLen = Int(UInt32(lgFrame[1]) << 24 | UInt32(lgFrame[2]) << 16 | UInt32(lgFrame[3]) << 8 | UInt32(lgFrame[4]))
+        XCTAssertEqual(lgFrame.count, 5 + cipherLen)
+        XCTAssertEqual(LGSoundbarClient.decryptPayload(lgFrame.dropFirst(5)), lgJSON)
+
+        // 7. Linked Audio Device persistence
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("audio-link-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let store1 = CredentialStore(directory: tmpDir)
+        store1.setLinkedAudioDeviceId(sonosInfo.id, for: "apple-tv-1")
+        let store2 = CredentialStore(directory: tmpDir)
+        XCTAssertEqual(store2.linkedAudioDeviceId(for: "apple-tv-1"), sonosInfo.id)
+        store2.setLinkedAudioDeviceId(nil, for: "apple-tv-1")
+        let store3 = CredentialStore(directory: tmpDir)
+        XCTAssertNil(store3.linkedAudioDeviceId(for: "apple-tv-1"))
+    }
 }

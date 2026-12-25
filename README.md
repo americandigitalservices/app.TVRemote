@@ -58,6 +58,19 @@
 | **Vestel Smart Center** *(EU Toshiba, JVC, Bush, Hitachi, Finlux)* | HTTP XML (`:56789`) | None (Instant) | — | — | Full (Inputs, Ch, Num, Color) | Yes |
 | **Sharp Aquos** *(2012–2016)* | ASCII TCP (`:10002`) | None / TV Login | — | — | Full (HDMI, Ch, Num, Color) | — |
 
+### Supported AV Receivers & Soundbars *(Standalone & Linked TV Audio)*
+
+All 6 local audio ecosystems work **zero-PIN** both as standalone devices and as a **Linked Audio Output** per TV (routing Volume ± and Mute—including Mac keyboard & hardware media keys—directly to your receiver or soundbar while keeping TV controls on your TV):
+
+| Audio Ecosystem | Protocol & Port | Features |
+| :--- | :--- | :--- |
+| **Denon / Marantz AVR & HEOS** | HTTP AppDirect (`:8080` / `:80`) + Telnet (`:23`) | Power, Volume ±, Mute, HDMI/TV inputs, OSD menu & HEOS transport |
+| **Yamaha MusicCast** | YXC HTTP JSON (`:80`) | Power, Volume ±, Mute, HDMI/TV/Optical/BT/AirPlay inputs, NetUSB playback |
+| **Sonos Soundbars & Speakers** | UPnP / SOAP (`:1400`) | Volume ±, Mute, Play/Pause/Next/Prev, Live Now Playing, HDMI-ARC/Optical TV switch |
+| **Onkyo / Pioneer / Integra** | eISCP Binary TCP (`:60128`) | Power, Volume ±, Mute, HDMI/TV inputs, OSD menu & transport |
+| **Samsung Wi-Fi Soundbars** | WAM HTTP XML (`:55001` / `:56001`) | Volume ±, Mute, Play/Pause, HDMI/Optical/BT/Wi-Fi input switching |
+| **LG Wi-Fi Soundbars** | Local AES-256-CBC TCP (`:9741`) | Power, Volume ±, Mute, HDMI-ARC/HDMI/Optical/BT/Wi-Fi input switching |
+
 ---
 
 ## Features
@@ -131,6 +144,7 @@ Zero SwiftPM or CocoaPods dependencies — built purely on Apple system framewor
 * **Samsung (Modern, H/J & Legacy D/E/F):** [`SamsungTVClient.swift`](Sources/DansTVRemote/Protocol/SamsungTVClient.swift), [`SamsungEncryptedClient.swift`](Sources/DansTVRemote/Protocol/SamsungEncryptedClient.swift), [`SamsungLegacyClient.swift`](Sources/DansTVRemote/Protocol/SamsungLegacyClient.swift)
 * **LG (webOS & NetCast), Roku, Fire TV, Android TV, Vizio, Sony:** [`LGTVClient.swift`](Sources/DansTVRemote/Protocol/LGTVClient.swift), [`LGNetCastClient.swift`](Sources/DansTVRemote/Protocol/LGNetCastClient.swift), [`RokuTVClient.swift`](Sources/DansTVRemote/Protocol/RokuTVClient.swift), [`FireTVClient.swift`](Sources/DansTVRemote/Protocol/FireTVClient.swift), [`AndroidTVClient.swift`](Sources/DansTVRemote/Protocol/AndroidTVClient.swift), [`ADBClient.swift`](Sources/DansTVRemote/Protocol/ADBClient.swift), [`VizioTVClient.swift`](Sources/DansTVRemote/Protocol/VizioTVClient.swift), [`SonyBraviaClient.swift`](Sources/DansTVRemote/Protocol/SonyBraviaClient.swift)
 * **Hisense VIDAA, Philips JointSpace, Panasonic VIERA, Vestel, Sharp:** [`HisenseVIDAAClient.swift`](Sources/DansTVRemote/Protocol/HisenseVIDAAClient.swift), [`PhilipsTVClient.swift`](Sources/DansTVRemote/Protocol/PhilipsTVClient.swift), [`PanasonicVieraClient.swift`](Sources/DansTVRemote/Protocol/PanasonicVieraClient.swift), [`VestelTVClient.swift`](Sources/DansTVRemote/Protocol/VestelTVClient.swift), [`SharpAquosClient.swift`](Sources/DansTVRemote/Protocol/SharpAquosClient.swift)
+* **AV Receivers & Soundbars (Denon/Marantz, Yamaha, Sonos, Onkyo/Pioneer, Samsung & LG Audio):** [`AudioReceiverClients.swift`](Sources/DansTVRemote/Protocol/AudioReceiverClients.swift)
 * **Discovery, Persistence & Icons:** [`DeviceDiscovery.swift`](Sources/DansTVRemote/DeviceDiscovery.swift), [`CredentialStore.swift`](Sources/DansTVRemote/CredentialStore.swift), [`AppIconFetcher.swift`](Sources/DansTVRemote/AppIconFetcher.swift), [`PlatformCompat.swift`](Sources/DansTVRemote/PlatformCompat.swift)
 * **UI & Input:** [`RemoteView.swift`](Sources/DansTVRemote/RemoteView.swift), [`TVExtrasSheet.swift`](Sources/DansTVRemote/Views/TVExtrasSheet.swift), [`RemoteControls.swift`](Sources/DansTVRemote/Views/RemoteControls.swift), [`AppGridComponents.swift`](Sources/DansTVRemote/Views/AppGridComponents.swift), [`NowPlayingArtworkView.swift`](Sources/DansTVRemote/Views/NowPlayingArtworkView.swift), [`Input/`](Sources/DansTVRemote/Input)
 * **Vector Artwork:** [`AppIcon.svg`](Resources/AppIcon.svg), [`DMGIcon.svg`](Resources/DMGIcon.svg), [`MenuBarIcon.svg`](Resources/MenuBarIcon.svg)

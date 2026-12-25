@@ -14,6 +14,22 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
     case panasonic
     case vestel
     case sharp
+    // AV Receivers & Soundbars
+    case denonMarantz
+    case yamaha
+    case sonos
+    case onkyoPioneer
+    case samsungSoundbar
+    case lgSoundbar
+
+    var isAudioDevice: Bool {
+        switch self {
+        case .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
+            return true
+        default:
+            return false
+        }
+    }
 
     var displayName: String {
         switch self {
@@ -30,6 +46,12 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .panasonic: return "Panasonic VIERA"
         case .vestel: return "Vestel Smart TV"
         case .sharp: return "Sharp Aquos"
+        case .denonMarantz: return "Denon / Marantz AVR"
+        case .yamaha: return "Yamaha MusicCast"
+        case .sonos: return "Sonos"
+        case .onkyoPioneer: return "Onkyo / Pioneer AVR"
+        case .samsungSoundbar: return "Samsung Soundbar"
+        case .lgSoundbar: return "LG Soundbar"
         }
     }
 
@@ -48,6 +70,12 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .panasonic: return "Panasonic"
         case .vestel: return "Vestel"
         case .sharp: return "Sharp"
+        case .denonMarantz: return "Denon/Marantz"
+        case .yamaha: return "Yamaha"
+        case .sonos: return "Sonos"
+        case .onkyoPioneer: return "Onkyo/Pioneer"
+        case .samsungSoundbar: return "Samsung Audio"
+        case .lgSoundbar: return "LG Audio"
         }
     }
 
@@ -66,6 +94,10 @@ enum TVPlatform: String, Codable, CaseIterable, Hashable {
         case .panasonic: return "tv.and.mediabox"
         case .vestel: return "tv"
         case .sharp: return "tv.fill"
+        case .denonMarantz, .onkyoPioneer: return "hifispeaker.2.fill"
+        case .yamaha: return "hifispeaker.fill"
+        case .sonos: return "homepod.fill"
+        case .samsungSoundbar, .lgSoundbar: return "speaker.wave.3.fill"
         }
     }
 }
@@ -150,6 +182,8 @@ struct TVDevice: Identifiable, Codable, Equatable {
             return true
         case .sharp:
             return os.contains("Login") ? sharpPaired : true
+        case .denonMarantz, .yamaha, .sonos, .onkyoPioneer, .samsungSoundbar, .lgSoundbar:
+            return true
         }
     }
 
@@ -201,6 +235,12 @@ struct TVDevice: Identifiable, Codable, Equatable {
             return caps
         case .sharp:
             return [.inputSource, .extendedControls, .channelControls, .numberPad, .colorButtons, .hdmiInputs]
+        case .denonMarantz, .yamaha, .onkyoPioneer:
+            return [.inputSource, .extendedControls, .hdmiInputs]
+        case .sonos:
+            return [.nowPlaying, .inputSource, .extendedControls]
+        case .samsungSoundbar, .lgSoundbar:
+            return [.inputSource, .extendedControls, .hdmiInputs]
         }
     }
 }
