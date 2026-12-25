@@ -2307,6 +2307,8 @@ final class RemoteController: ObservableObject {
                     case "menu": try await comp.pressButton(.menu)
                     case "home": try await comp.pressButton(.home)
                     case "home_hold": try await comp.pressButton(.home, hold: true)
+                    case "search", "siri": try await comp.pressButton(.siri)
+                    case "screensaver": try await comp.pressButton(.screensaver)
                     case "play_pause": try await comp.pressButton(.playPause)
                     case "volume_up": try await comp.pressButton(.volumeUp)
                     case "volume_down": try await comp.pressButton(.volumeDown)

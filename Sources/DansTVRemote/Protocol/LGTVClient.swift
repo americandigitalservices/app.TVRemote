@@ -506,6 +506,8 @@ actor LGTVClient {
         case "num_8": try await sendPointerButton("8")
         case "num_9": try await sendPointerButton("9")
         case "num_dash": try await sendPointerButton("DASH")
+        case "search": try await sendPointerButton("SEARCH")
+        case "aspect_ratio": try await sendPointerButton("ASPECT_RATIO")
         default: break
         }
     }

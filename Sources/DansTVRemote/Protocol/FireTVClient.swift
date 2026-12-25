@@ -602,6 +602,8 @@ actor FireTVClient {
         case "num_8": return 15
         case "num_9": return 16
         case "num_dash": return 69      // KEYCODE_MINUS
+        case "search": return 84        // KEYCODE_SEARCH
+        case "instant_replay": return 89 // KEYCODE_MEDIA_REWIND
         default: return nil
         }
     }

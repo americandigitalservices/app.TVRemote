@@ -261,6 +261,8 @@ actor SonyBraviaClient {
         "num_8": "AAAAAQAAAAEAAAAHAw==",
         "num_9": "AAAAAQAAAAEAAAAIAw==",
         "num_dash": "AAAAAgAAAJcAAAAdAw==",
+        "aspect_ratio": "AAAAAgAAAKQAAAA9Aw==",
+        "sleep_timer": "AAAAAQAAAAEAAAA2Aw==",
     ]
 
     func sendCommand(_ command: String) async throws {

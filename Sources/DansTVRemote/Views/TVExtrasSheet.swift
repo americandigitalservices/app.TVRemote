@@ -108,10 +108,21 @@ struct TVExtrasControlsView: View {
                                 }
                                 HStack(spacing: compact ? 6 : 8) {
                                     actionPill(title: "CC", symbol: "captions.bubble", command: "captions")
-                                    if device?.platform == .samsung {
+                                    if device?.platform == .roku {
+                                        actionPill(title: "Replay", symbol: "gobackward", command: "instant_replay")
+                                    } else if device?.platform == .samsung {
                                         actionPill(title: "Tools", symbol: "wrench.and.screwdriver", command: "tools")
                                     }
+                                    actionPill(title: "Search", symbol: "magnifyingglass", command: "search")
                                     actionPill(title: "Exit", symbol: "xmark.circle", command: "exit")
+                                }
+                                if device?.platform == .samsung || device?.platform == .lg || device?.platform == .sony {
+                                    HStack(spacing: compact ? 6 : 8) {
+                                        actionPill(title: "Aspect", symbol: "aspectratio", command: "aspect_ratio")
+                                        if device?.platform == .samsung || device?.platform == .sony {
+                                            actionPill(title: "Sleep", symbol: "moon.zzz", command: "sleep_timer")
+                                        }
+                                    }
                                 }
                             }
                         }

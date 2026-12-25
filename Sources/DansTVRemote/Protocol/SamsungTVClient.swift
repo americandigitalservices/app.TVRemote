@@ -423,6 +423,9 @@ actor SamsungTVClient {
         case "num_8": return "KEY_8"
         case "num_9": return "KEY_9"
         case "num_dash": return "KEY_MINUS"
+        case "search": return "KEY_SEARCH"
+        case "aspect_ratio": return "KEY_PICTURE_SIZE"
+        case "sleep_timer": return "KEY_SLEEP"
         default: return nil
         }
     }
