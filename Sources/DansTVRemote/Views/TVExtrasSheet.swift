@@ -100,7 +100,11 @@ struct TVExtrasControlsView: View {
                                 HStack(spacing: compact ? 6 : 8) {
                                     actionPill(title: "Menu", symbol: "gearshape", command: "settings_menu")
                                     actionPill(title: "Guide", symbol: "list.bullet.rectangle", command: "guide")
-                                    actionPill(title: "Info", symbol: "info.circle", command: "info")
+                                    actionPill(
+                                        title: device?.platform == .roku ? "* Options" : "Info",
+                                        symbol: device?.platform == .roku ? "asterisk.circle" : "info.circle",
+                                        command: "info"
+                                    )
                                 }
                                 HStack(spacing: compact ? 6 : 8) {
                                     actionPill(title: "CC", symbol: "captions.bubble", command: "captions")
