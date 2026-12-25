@@ -8,6 +8,10 @@
   A fast, <strong>100% pure native Swift</strong> universal Wi-Fi TV remote for <strong>macOS, iPhone, and iPad</strong> — zero third-party protocol dependencies, zero ads, zero tracking, controlling 13 smart TV ecosystems (15 local protocols) directly over your local network.
 </p>
 
+<p align="center">
+  Also available for Android phones &amp; tablets: <a href="https://github.com/americandigitalservices/app.TVRemoteAndroid"><strong>Dan's TV Remote for Android</strong></a> (native Kotlin &amp; Jetpack Compose)
+</p>
+
 ---
 
 ## Screenshots
@@ -109,10 +113,10 @@ make ios
 make ios-deploy
 
 # Build signed macOS drag-to-Applications DMG
-make dmg VERSION=1.7.0
+make dmg VERSION=1.10.0
 
 # Build notarized & stapled Release DMG and publish to GitHub Releases
-make release publish VERSION=1.7.0
+make release publish VERSION=1.10.0
 ```
 
 > **Note:** Update `DEVELOPMENT_TEAM` in [`project.yml`](project.yml) (and `TEAM_ID` / `NOTARY_PROFILE` in [`Makefile`](Makefile)) to your own Apple Developer team when signing on another Mac.
