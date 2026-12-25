@@ -126,10 +126,10 @@ make ios
 make ios-deploy
 
 # Build signed macOS drag-to-Applications DMG
-make dmg VERSION=1.10.0
+make dmg VERSION=1.15.0
 
 # Build notarized & stapled Release DMG and publish to GitHub Releases
-make release publish VERSION=1.10.0
+make release publish VERSION=1.15.0
 ```
 
 > **Note:** Update `DEVELOPMENT_TEAM` in [`project.yml`](project.yml) (and `TEAM_ID` / `NOTARY_PROFILE` in [`Makefile`](Makefile)) to your own Apple Developer team when signing on another Mac.
