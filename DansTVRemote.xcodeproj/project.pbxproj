@@ -14,6 +14,7 @@
 		046D3CC5AFBB70C9AFEF34BB /* SharpAquosClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EF6CBDD8044005DD9E11CF /* SharpAquosClient.swift */; };
 		05CDA60F2732A5E8908B69DD /* PhilipsTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7F6046E8BC2540C02B34D9 /* PhilipsTVClient.swift */; };
 		0C636C2635B53D0A2B1FBFE6 /* HisenseVIDAAClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73186A3DC87809A195D461F8 /* HisenseVIDAAClient.swift */; };
+		0EE702CF206D80BE2CD925D5 /* AudioReceiverClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B83EC9B2EB0A5DCDF64A27A /* AudioReceiverClients.swift */; };
 		145515F1BAE132A3421B959C /* DansTVRemoteiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C801F1341F3302BBB7529D37 /* DansTVRemoteiOSApp.swift */; };
 		17DBD9C567C04831A640CDBD /* PhilipsTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7F6046E8BC2540C02B34D9 /* PhilipsTVClient.swift */; };
 		1912AD3DA780E9EB399D3339 /* CredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97B15C7B4CECE5AF9091D001 /* CredentialStore.swift */; };
@@ -63,6 +64,7 @@
 		861E7F2AF9FD1BC5E1563904 /* SettingsPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478641905BAAE8A7735B78CB /* SettingsPanelView.swift */; };
 		8723B9584ABC8910A194AFA2 /* RemoteKeyboardRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CFAF8A087DFEAAAAF5C23C /* RemoteKeyboardRouter.swift */; };
 		91BE3593CB2AFD480A38B30A /* PlatformCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322AFAA900F146C6D3CA4410 /* PlatformCompat.swift */; };
+		9208394FA04DD99A6679F221 /* AudioReceiverClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B83EC9B2EB0A5DCDF64A27A /* AudioReceiverClients.swift */; };
 		948695BE3CABB342F2D45FD4 /* RokuTVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4971BC4B4F2F47437E473716 /* RokuTVClient.swift */; };
 		98E8B158A3AF5000E12AB2CF /* BigUInt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */; };
 		9906F1868E975533473E2A61 /* NowPlayingArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6C4AB3DB4B531BBBE084321 /* NowPlayingArtworkView.swift */; };
@@ -136,6 +138,7 @@
 		764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BigUInt.swift; sourceTree = "<group>"; };
 		79266FA357297391420201C1 /* OPACK.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPACK.swift; sourceTree = "<group>"; };
 		797DBC6A4F3A704FDC677F4B /* ADBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ADBClient.swift; sourceTree = "<group>"; };
+		7B83EC9B2EB0A5DCDF64A27A /* AudioReceiverClients.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioReceiverClients.swift; sourceTree = "<group>"; };
 		87085FB894F27DC27D1855B8 /* DansTVRemoteiOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = DansTVRemoteiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		97B15C7B4CECE5AF9091D001 /* CredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStore.swift; sourceTree = "<group>"; };
 		9AB57EF3416D8B8BD7A9F8BB /* PanasonicVieraClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanasonicVieraClient.swift; sourceTree = "<group>"; };
@@ -258,6 +261,7 @@
 				797DBC6A4F3A704FDC677F4B /* ADBClient.swift */,
 				9F76987A78AEC6B0D34FB322 /* AirPlayMRPClient.swift */,
 				D99890E7081BBE83BB143ADD /* AndroidTVClient.swift */,
+				7B83EC9B2EB0A5DCDF64A27A /* AudioReceiverClients.swift */,
 				764A19A4B5433EE4EC6D45B1 /* BigUInt.swift */,
 				2A762752DBEE7002381D3A17 /* CompanionClient.swift */,
 				E120A197C6E6E6FBD291391E /* FireTVClient.swift */,
@@ -448,6 +452,7 @@
 				60259B089EAAAAAF59E31798 /* AppGridComponents.swift in Sources */,
 				4591BA7EDA6908874A4CFCCD /* AppIconFetcher.swift in Sources */,
 				D144E894B50A9E3041ECCAE6 /* AppLog.swift in Sources */,
+				0EE702CF206D80BE2CD925D5 /* AudioReceiverClients.swift in Sources */,
 				48B3DEB6C938BFCD7B18FB70 /* BigUInt.swift in Sources */,
 				63B00579DFB84CDC25F8BCED /* CompanionClient.swift in Sources */,
 				005BF425E0AFB9F0FEE1EAFE /* CredentialStore.swift in Sources */,
@@ -492,6 +497,7 @@
 				7561EBF36106F2F7BCDED143 /* AppGridComponents.swift in Sources */,
 				5D3C078E981B580F29220FE7 /* AppIconFetcher.swift in Sources */,
 				043DDF52AE6278C7AE8B3711 /* AppLog.swift in Sources */,
+				9208394FA04DD99A6679F221 /* AudioReceiverClients.swift in Sources */,
 				98E8B158A3AF5000E12AB2CF /* BigUInt.swift in Sources */,
 				6E8B2CAFD8DF751CB8E77D59 /* CompanionClient.swift in Sources */,
 				1912AD3DA780E9EB399D3339 /* CredentialStore.swift in Sources */,
