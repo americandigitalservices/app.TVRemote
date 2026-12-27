@@ -307,12 +307,101 @@ actor RokuTVClient {
     }
 
     static func parseActiveAppXML(_ data: Data) -> (id: String?, name: String?) {
+        let parsed = parseActiveAppFullXML(data)
+        return (parsed.appId, parsed.appName)
+    }
+
+    static func parseActiveAppFullXML(_ data: Data) -> (appId: String?, appName: String?, screensaverId: String?, screensaverName: String?) {
         let raw = RokuAppsXMLParser().parse(data)
-        if let first = raw.first {
-            return (first.id, first.name)
-        }
+        let firstApp = raw.first
         let map = FlatXMLTagParser().parse(data)
-        return (nil, map["app"])
+        let xml = String(decoding: data, as: UTF8.self)
+        var ssId: String? = nil
+        var ssName: String? = nil
+        if let ssRange = xml.range(of: "<screensaver", options: .caseInsensitive),
+           let closeRange = xml.range(of: "</screensaver>", options: .caseInsensitive, range: ssRange.upperBound..<xml.endIndex),
+           let gt = xml.range(of: ">", range: ssRange.upperBound..<closeRange.lowerBound) {
+            let attrs = String(xml[ssRange.upperBound..<gt.lowerBound])
+            if let idMatch = attrs.range(of: #"id="([^"]+)""#, options: .regularExpression) {
+                ssId = String(attrs[idMatch]).replacingOccurrences(of: "id=\"", with: "").replacingOccurrences(of: "\"", with: "")
+            }
+            let text = String(xml[gt.upperBound..<closeRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { ssName = text }
+        }
+        return (firstApp?.id, firstApp?.name ?? map["app"], ssId, ssName)
+    }
+
+    static func buildNowPlayingInfo(
+        active: (appId: String?, appName: String?, screensaverId: String?, screensaverName: String?),
+        media: RokuMediaState?
+    ) -> NowPlayingInfo {
+        let appName = media?.pluginName ?? active.appName
+        let appId = media?.pluginId ?? active.appId
+        let isRokuHome = (appName == nil || (appName == "Roku" && appId == nil))
+        let isMediaPlayer = (appId == "2213")
+            || (appName?.localizedCaseInsensitiveContains("Media Player") == true)
+
+        let rawState = media?.state.lowercased() ?? "none"
+        let mappedState: String
+        var mediaType = "Video"
+        var subtitle: String? = nil
+
+        switch rawState {
+        case "play", "ff", "rew":
+            mappedState = "Playing"
+        case "photo", "slideshow":
+            mappedState = "Playing"
+            mediaType = "Photo"
+            subtitle = "Photo Slideshow"
+        case "pause":
+            mappedState = "Paused"
+        case "buffer", "startup", "open":
+            mappedState = "Loading"
+        case "stop":
+            mappedState = "Stopped"
+        default:
+            if isRokuHome, let ssName = active.screensaverName {
+                return NowPlayingInfo(
+                    connected: true,
+                    title: ssName,
+                    artist: "Screensaver",
+                    album: nil,
+                    mediaType: "Photo",
+                    deviceState: "Playing",
+                    position: nil,
+                    totalTime: nil,
+                    appName: ssName,
+                    appId: active.screensaverId,
+                    artworkBase64: nil,
+                    error: nil
+                )
+            } else if !isRokuHome, appName != nil {
+                mappedState = "Active"
+                if isMediaPlayer {
+                    mediaType = "Photo"
+                    subtitle = "USB / Local Media"
+                } else {
+                    subtitle = "Open on Roku"
+                }
+            } else {
+                mappedState = "Idle"
+            }
+        }
+
+        return NowPlayingInfo(
+            connected: true,
+            title: isRokuHome ? nil : appName,
+            artist: subtitle,
+            album: nil,
+            mediaType: mediaType,
+            deviceState: mappedState,
+            position: media?.positionSec,
+            totalTime: (media?.durationSec ?? 0) > 0 ? media?.durationSec : nil,
+            appName: isRokuHome ? nil : appName,
+            appId: appId,
+            artworkBase64: nil,
+            error: nil
+        )
     }
 
     static func parseMediaPlayerXML(_ data: Data) -> RokuMediaState {
@@ -526,7 +615,8 @@ actor RokuTVClient {
         }
     }
 
-    private func sendECP2Request(_ request: String, parameters: [String: String]) async throws {
+    @discardableResult
+    private func sendECP2Request(_ request: String, parameters: [String: String] = [:]) async throws -> [String: String] {
         try await ensureECP2Connected()
         guard let task = wsTask, isECP2Authenticated else {
             throw RokuTVError.notConnected
@@ -565,6 +655,7 @@ actor RokuTVClient {
             let statusMsg = response["status-msg"] ?? "HTTP \(status)"
             throw RokuTVError.commandFailed("\(status) \(statusMsg)")
         }
+        return response
     }
 
     private func failPending(requestId: String, error: Error) {
@@ -685,15 +776,10 @@ actor RokuTVClient {
     }
 
     func fetchApps() async -> [TVApp] {
-        guard let url = URL(string: "http://\(host):\(port)/query/apps") else { return [] }
-        do {
-            let (data, resp) = try await httpSession.data(from: url)
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return [] }
-            return Self.parseAppsXML(data, host: host, port: port)
-        } catch {
-            AppLog.roku.warning("Failed to fetch Roku apps: \(error.localizedDescription, privacy: .public)")
+        guard let data = await fetchQueryData(httpPath: "/query/apps", ecp2Request: "query-apps") else {
             return []
         }
+        return Self.parseAppsXML(data, host: host, port: port)
     }
 
     func launchApp(appId: String) async throws {
@@ -705,41 +791,27 @@ actor RokuTVClient {
     }
 
     func fetchNowPlaying() async -> NowPlayingInfo {
-        async let activeDataTask: Data? = fetchData(path: "/query/active-app")
-        async let playerDataTask: Data? = fetchData(path: "/query/media-player")
+        async let activeDataTask: Data? = fetchQueryData(httpPath: "/query/active-app", ecp2Request: "query-active-app")
+        async let playerDataTask: Data? = fetchQueryData(httpPath: "/query/media-player", ecp2Request: "query-media-player")
         let (activeData, playerData) = await (activeDataTask, playerDataTask)
 
-        let active: (id: String?, name: String?) = activeData.map(Self.parseActiveAppXML) ?? (id: nil, name: nil)
+        let active = activeData.map(Self.parseActiveAppFullXML) ?? (nil, nil, nil, nil)
         let media = playerData.map(Self.parseMediaPlayerXML)
+        return Self.buildNowPlayingInfo(active: active, media: media)
+    }
 
-        let mappedState: String = {
-            switch media?.state {
-            case "play": return "Playing"
-            case "pause": return "Paused"
-            case "buffer": return "Loading"
-            case "stop": return "Stopped"
-            default: return "Idle"
-            }
-        }()
-
-        let appName = media?.pluginName ?? active.name
-        let appId = media?.pluginId ?? active.id
-        let isRokuHome = (appName == "Roku" && appId == nil)
-
-        return NowPlayingInfo(
-            connected: true,
-            title: isRokuHome ? nil : appName,
-            artist: nil,
-            album: nil,
-            mediaType: "Video",
-            deviceState: mappedState,
-            position: media?.positionSec,
-            totalTime: (media?.durationSec ?? 0) > 0 ? media?.durationSec : nil,
-            appName: isRokuHome ? nil : appName,
-            appId: appId,
-            artworkBase64: nil,
-            error: nil
-        )
+    /// Queries Roku ECP via HTTP first, falling back to authenticated ECP-2 WebSocket (`content-data` Base64 XML)
+    /// when Roku OS 14.1+ Limited Mode blocks HTTP `/query/*` with 403.
+    private func fetchQueryData(httpPath: String, ecp2Request: String) async -> Data? {
+        if let httpData = await fetchData(path: httpPath) {
+            return httpData
+        }
+        if let resp = try? await sendECP2Request(ecp2Request),
+           let b64 = resp["content-data"],
+           let decoded = Data(base64Encoded: b64, options: .ignoreUnknownCharacters) {
+            return decoded
+        }
+        return nil
     }
 
     // MARK: - HTTP Helpers

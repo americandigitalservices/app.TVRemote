@@ -1148,4 +1148,35 @@ final class MultiTVProtocolTests: XCTestCase {
         let store3 = CredentialStore(directory: tmpDir)
         XCTAssertNil(store3.linkedAudioDeviceId(for: "apple-tv-1"))
     }
+
+    func testRokuMediaPlayerPhotoSlideshowAndScreensaverNowPlaying() {
+        // 1. Roku Media Player running USB image rotation where /query/media-player reports state="close"
+        let rmpActiveXML = Data(#"<active-app><app id="2213" type="appl">Roku Media Player</app></active-app>"#.utf8)
+        let closedPlayerXML = Data(#"<player error="false" state="close"/>"#.utf8)
+        let rmpActive = RokuTVClient.parseActiveAppFullXML(rmpActiveXML)
+        let rmpNP = RokuTVClient.buildNowPlayingInfo(active: rmpActive, media: RokuTVClient.parseMediaPlayerXML(closedPlayerXML))
+        XCTAssertEqual(rmpNP.title, "Roku Media Player")
+        XCTAssertEqual(rmpNP.artist, "USB / Local Media")
+        XCTAssertEqual(rmpNP.deviceState, "Active")
+        XCTAssertEqual(rmpNP.appId, "2213")
+
+        // 2. Explicit photo slideshow state
+        let photoPlayerXML = Data(#"<player error="false" state="photo"><plugin id="2213" name="Roku Media Player"/></player>"#.utf8)
+        let photoNP = RokuTVClient.buildNowPlayingInfo(active: rmpActive, media: RokuTVClient.parseMediaPlayerXML(photoPlayerXML))
+        XCTAssertEqual(photoNP.deviceState, "Playing")
+        XCTAssertEqual(photoNP.mediaType, "Photo")
+        XCTAssertEqual(photoNP.artist, "Photo Slideshow")
+
+        // 3. Screensaver on Roku Home
+        let ssXML = Data(#"<active-app><app>Roku</app><screensaver id="55545" type="ssvr">Photo Streams</screensaver></active-app>"#.utf8)
+        let ssNP = RokuTVClient.buildNowPlayingInfo(active: RokuTVClient.parseActiveAppFullXML(ssXML), media: RokuTVClient.parseMediaPlayerXML(closedPlayerXML))
+        XCTAssertEqual(ssNP.title, "Photo Streams")
+        XCTAssertEqual(ssNP.deviceState, "Playing")
+
+        // 4. Plain Roku Home remains Idle
+        let homeXML = Data(#"<active-app><app>Roku</app></active-app>"#.utf8)
+        let homeNP = RokuTVClient.buildNowPlayingInfo(active: RokuTVClient.parseActiveAppFullXML(homeXML), media: RokuTVClient.parseMediaPlayerXML(closedPlayerXML))
+        XCTAssertNil(homeNP.title)
+        XCTAssertEqual(homeNP.deviceState, "Idle")
+    }
 }

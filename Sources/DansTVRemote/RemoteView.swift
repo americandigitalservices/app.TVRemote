@@ -789,7 +789,7 @@ struct RemoteView: View {
         let trimmedApp = np?.appName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let appName = (trimmedApp?.isEmpty == false) ? trimmedApp : nil
         let rawState = np?.deviceState
-        let isActivelyPlaying = (rawState == "Playing" || rawState == "Paused" || rawState == "Loading" || rawState == "Seeking")
+        let isActivelyPlaying = (rawState == "Playing" || rawState == "Active" || rawState == "Paused" || rawState == "Loading" || rawState == "Seeking")
         let artSize = metrics.nowPlayingArtSize
         let artRadius = max(9, round(artSize * 0.21))
 
@@ -894,7 +894,7 @@ struct RemoteView: View {
                     if let state = rawState {
                         statusBadge(
                             text: state,
-                            dotColor: state == "Playing" ? .green : (state == "Paused" ? .orange.opacity(0.85) : .white.opacity(0.6)),
+                            dotColor: state == "Playing" ? .green : (state == "Active" ? .cyan : (state == "Paused" ? .orange.opacity(0.85) : .white.opacity(0.6))),
                             muted: false,
                             fontSize: metrics.badgeFontSize
                         )
