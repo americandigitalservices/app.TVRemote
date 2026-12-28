@@ -85,7 +85,6 @@ publish:
 ## Alias for 'make release publish'
 release-publish: release publish
 
-## Remove gitignored build artifacts and reset staged changes
+## Remove gitignored build artifacts and reset working tree to HEAD
 clean:
-	git clean -fXd
-	git reset HEAD
+	git clean -fXd && git reset --hard HEAD
