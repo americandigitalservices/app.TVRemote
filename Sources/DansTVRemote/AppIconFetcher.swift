@@ -5,14 +5,30 @@ import AppKit
 import UIKit
 #endif
 
-/// Fetches & caches TV app icons strictly over the local network (Roku/LG/Fire TV/Sony),
-/// plus local macOS system app icons and built-in Apple TV icons on iOS/macOS, with offline
-/// brand tiles and SF Symbol fallbacks. Zero off-device/public-internet lookups are ever made.
+/// Fetches & caches TV app icons from direct local-LAN TV endpoints (Roku/LG/Fire TV/Sony),
+/// local macOS system app icons, rendered built-in Apple TV icons, and Apple's public iTunes
+/// Lookup API (for TVs like Apple TV & Samsung that don't serve icons over LAN), with styled
+/// offline brand tiles as fallback.
 @MainActor
 final class AppIconLoader: ObservableObject {
     @Published private(set) var icons: [String: PlatformImage] = [:]
     private var pending = Set<String>()
     private let cacheDir: URL
+
+    /// Maps Apple built-in tvOS bundle IDs to their public iOS/tvOS App Store bundle IDs
+    /// so we can fetch official full-bleed Apple icons via iTunes Lookup.
+    static let appleStoreBundleIDs: [String: String] = [
+        "com.apple.TVWatchList": "com.apple.tv",
+        "com.apple.TVMusic": "com.apple.Music",
+        "com.apple.podcasts": "com.apple.podcasts",
+        "com.apple.Fitness": "com.apple.Fitness",
+        "com.apple.facetime": "com.apple.facetime",
+        "com.apple.TVPhotos": "com.apple.mobileslideshow",
+        "com.apple.Arcade": "com.apple.games",
+        "com.apple.TVMovies": "com.apple.MobileStore",
+        "com.apple.TVShows": "com.apple.tv",
+        "com.apple.Home": "com.apple.Home",
+    ]
 
     /// Local macOS system app bundles providing real Apple icons (100% local, zero network).
     private static let macSystemAppPaths: [String: String] = [
@@ -49,10 +65,10 @@ final class AppIconLoader: ObservableObject {
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        self.cacheDir = caches.appendingPathComponent("DansTVRemote/AppIcons-v4", isDirectory: true)
+        self.cacheDir = caches.appendingPathComponent("DansTVRemote/AppIcons-v5", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         // Purge legacy caches from earlier versions
-        for oldName in ["DansTVRemote/AppIcons-v2", "DansTVRemote/AppIcons-v3"] {
+        for oldName in ["DansTVRemote/AppIcons-v2", "DansTVRemote/AppIcons-v3", "DansTVRemote/AppIcons-v4"] {
             let legacy = caches.appendingPathComponent(oldName, isDirectory: true)
             if FileManager.default.fileExists(atPath: legacy.path) {
                 Task.detached(priority: .utility) {
@@ -97,8 +113,10 @@ final class AppIconLoader: ObservableObject {
             #if os(macOS)
             let localPath = Self.macSystemAppPaths[app.id]
             #endif
+            let mappedStoreId = Self.appleStoreBundleIDs[app.id]
             let directIconURL = app.iconURL
             let appId = app.id
+            let appName = app.name
 
             Task { [weak self] in
                 defer { self?.pending.remove(appId) }
@@ -144,15 +162,18 @@ final class AppIconLoader: ObservableObject {
                 #if os(macOS)
                 // 3. Local macOS system app icon (pixel-trimmed off main thread and cached locally)
                 if let localPath, FileManager.default.fileExists(atPath: localPath) {
+                    let shouldCacheLocal = (mappedStoreId == nil)
                     let trimmedData: Data? = await Task.detached(priority: .userInitiated) {
                         guard let img = Self.loadTrimmedSystemAppIcon(atPath: localPath),
                               let png = Self.pngData(for: img) else { return nil }
-                        try? png.write(to: diskURL, options: [.atomic])
+                        if shouldCacheLocal {
+                            try? png.write(to: diskURL, options: [.atomic])
+                        }
                         return png
                     }.value
                     if let trimmedData, let img = PlatformImage(data: trimmedData) {
                         self?.icons[appId] = img
-                        return
+                        if shouldCacheLocal { return }
                     }
                 }
                 #else
@@ -169,8 +190,21 @@ final class AppIconLoader: ObservableObject {
                     }
                 }
                 #endif
-                // Strictly zero off-device/public-internet app icon lookups; remaining apps render
-                // styled offline brand tiles in AppBrandTileView.
+
+                // 4. Fetch official 512x512 square artwork from Apple's public iTunes Lookup API
+                //    (for TVs like Apple TV & Samsung whose local protocols don't serve app icons).
+                let lookupBundleId = mappedStoreId ?? appId
+                let allowNameSearch = mappedStoreId == nil && !appId.hasPrefix("com.apple.")
+                if let data = await Self.fetchIconData(
+                    bundleID: lookupBundleId,
+                    name: allowNameSearch ? appName : nil
+                ),
+                   let img = PlatformImage(data: data) {
+                    await Task.detached(priority: .utility) {
+                        try? data.write(to: diskURL, options: [.atomic])
+                    }.value
+                    self?.icons[appId] = img
+                }
             }
         }
     }
@@ -489,5 +523,39 @@ final class AppIconLoader: ObservableObject {
         case regular
         case semibold
         case bold
+    }
+
+    nonisolated private static func fetchIconData(bundleID: String, name: String?) async -> Data? {
+        let country = Locale.current.region?.identifier.lowercased() ?? "us"
+        var lookupURLs: [URL] = [
+            URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundleID)&entity=software&country=\(country)&limit=1"),
+            URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundleID)&entity=tvSoftware&country=\(country)&limit=1"),
+        ].compactMap { $0 }
+
+        if let name,
+           let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let searchURL = URL(string: "https://itunes.apple.com/search?term=\(encoded)&entity=software&country=\(country)&limit=1") {
+            lookupURLs.append(searchURL)
+        }
+
+        for url in lookupURLs {
+            if let (data, _) = try? await URLSession.shared.data(from: url),
+               let iconURL = parseIconURL(from: data),
+               let (imgData, _) = try? await URLSession.shared.data(from: iconURL),
+               !imgData.isEmpty {
+                return imgData
+            }
+        }
+        return nil
+    }
+
+    nonisolated static func parseIconURL(from data: Data) -> URL? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let results = json["results"] as? [[String: Any]],
+              let first = results.first,
+              let urlStr = (first["artworkUrl512"] as? String) ?? (first["artworkUrl100"] as? String) else {
+            return nil
+        }
+        return URL(string: urlStr)
     }
 }

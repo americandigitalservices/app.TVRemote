@@ -24,7 +24,7 @@ Pairing keys, TV tokens, discovered local IP addresses, and custom app grid orde
 
 ## App Artwork Lookup
 
-When displaying your TV's installed app grid, Dan's TV Remote may query Apple's public iTunes Lookup API (`itunes.apple.com`) with public TV app bundle identifiers (such as `com.netflix.Netflix`) or directly fetch app icons from your local TV to display official app icons. No personal information, device identifiers, or user activity is sent.
+When displaying a connected TV's app launcher grid, Dan's TV Remote fetches app icons directly from your local TV when available, or ephemerally queries Apple's public iTunes Lookup API (`itunes.apple.com`) with the connected TV's public app bundle identifiers or names (such as `com.netflix.Netflix`) solely to download and cache official app icon artwork locally on your device. Apps installed on your iPhone, iPad, or Mac are **never** transmitted, and no personal information, account details, or device identifiers are sent.
 
 ## Children's Privacy
 

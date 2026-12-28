@@ -545,7 +545,10 @@ final class ProtocolAndStateTests: XCTestCase {
         }
         XCTAssertNil(AppIconLoader.renderBuiltInIconPNG(for: "com.netflix.Netflix"))
 
-        // Strictly local-LAN icon URL enforcement (zero off-device lookups)
+        // Direct TV icon LAN guard + iTunes Lookup parser
+        let itunesSample = Data(#"{"resultCount":1,"results":[{"artworkUrl100":"https://example.com/100.jpg","artworkUrl512":"https://example.com/512.jpg"}]}"#.utf8)
+        XCTAssertEqual(AppIconLoader.parseIconURL(from: itunesSample)?.absoluteString, "https://example.com/512.jpg")
+        XCTAssertEqual(AppIconLoader.appleStoreBundleIDs["com.apple.TVWatchList"], "com.apple.tv")
         XCTAssertTrue(AppIconLoader.isLocalNetworkURL("http://192.168.1.50:8060/query/icon/12"))
         XCTAssertTrue(AppIconLoader.isLocalNetworkURL("https://10.0.0.12:3001/icon.png"))
         XCTAssertTrue(AppIconLoader.isLocalNetworkURL("http://172.16.4.20:8080/icon.png"))
