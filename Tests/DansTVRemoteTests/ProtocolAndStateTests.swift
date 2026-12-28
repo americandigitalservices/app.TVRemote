@@ -544,6 +544,20 @@ final class ProtocolAndStateTests: XCTestCase {
             }
         }
         XCTAssertNil(AppIconLoader.renderBuiltInIconPNG(for: "com.netflix.Netflix"))
+
+        // Strictly local-LAN icon URL enforcement (zero off-device lookups)
+        XCTAssertTrue(AppIconLoader.isLocalNetworkURL("http://192.168.1.50:8060/query/icon/12"))
+        XCTAssertTrue(AppIconLoader.isLocalNetworkURL("https://10.0.0.12:3001/icon.png"))
+        XCTAssertTrue(AppIconLoader.isLocalNetworkURL("http://172.16.4.20:8080/icon.png"))
+        XCTAssertTrue(AppIconLoader.isLocalNetworkURL("http://livingroom.local:8060/query/icon/12"))
+        XCTAssertFalse(AppIconLoader.isLocalNetworkURL("https://itunes.apple.com/lookup?bundleId=com.example.app"))
+        XCTAssertFalse(AppIconLoader.isLocalNetworkURL("https://example.com/icon.png"))
+        XCTAssertFalse(AppIconLoader.isLocalNetworkURL(nil))
+
+        // Auto-scan self-IP and loopback exclusions
+        XCTAssertTrue(DeviceDiscovery.isExcludedAutoScanHost("127.0.0.1", localIPs: []))
+        XCTAssertTrue(DeviceDiscovery.isExcludedAutoScanHost("192.168.1.42", localIPs: ["192.168.1.42"]))
+        XCTAssertFalse(DeviceDiscovery.isExcludedAutoScanHost("192.168.1.50", localIPs: ["192.168.1.42"]))
     }
 
     func testIOSRemoteLayoutMetricsScaleUpForLargerPhonesAndFitKeyboard() {

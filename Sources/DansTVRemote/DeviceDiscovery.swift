@@ -693,13 +693,17 @@ final class DeviceDiscovery {
     // MARK: - Fast Batched Non-Blocking POSIX TCP Port Scanner
 
     private static func sweepLocalSubnetsForTVPorts() async -> [String: Set<UInt16>] {
+        let localIPs = localPrivateIPs()
         let prefixes = localPrivateSubnetPrefixes()
         guard !prefixes.isEmpty else { return [:] }
         var hosts = Set<String>()
         hosts.reserveCapacity(prefixes.count * 254)
         for prefix in prefixes {
             for hostNum in 1...254 {
-                hosts.insert("\(prefix).\(hostNum)")
+                let candidate = "\(prefix).\(hostNum)"
+                if !isExcludedAutoScanHost(candidate, localIPs: localIPs) {
+                    hosts.insert(candidate)
+                }
             }
         }
         let allHosts = hosts
@@ -841,13 +845,13 @@ final class DeviceDiscovery {
         }.value
     }
 
-    /// Returns unique `/24` IPv4 prefixes (e.g. `"192.168.1"`) for active private LAN interfaces on this device.
-    static func localPrivateSubnetPrefixes() -> [String] {
+    /// Returns active private IPv4 addresses assigned to this device's LAN interfaces.
+    static func localPrivateIPs() -> Set<String> {
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return [] }
         defer { freeifaddrs(first) }
 
-        var prefixes = Set<String>()
+        var ips = Set<String>()
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
         while let current = cursor {
             let flags = Int32(current.pointee.ifa_flags)
@@ -861,12 +865,32 @@ final class DeviceDiscovery {
                         let ip = String(cString: buf)
                         let parts = ip.split(separator: ".")
                         if parts.count == 4, (ip.hasPrefix("192.168.") || ip.hasPrefix("10.") || ip.hasPrefix("172.")) {
-                            prefixes.insert("\(parts[0]).\(parts[1]).\(parts[2])")
+                            ips.insert(ip)
                         }
                     }
                 }
             }
             cursor = current.pointee.ifa_next
+        }
+        return ips
+    }
+
+    static func isExcludedAutoScanHost(_ host: String, localIPs: Set<String> = []) -> Bool {
+        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return true }
+        if localIPs.contains(trimmed) { return true }
+        if trimmed.hasPrefix("127.") || trimmed.hasPrefix("0.") || trimmed == "localhost" { return true }
+        return false
+    }
+
+    /// Returns unique `/24` IPv4 prefixes (e.g. `"192.168.1"`) for active private LAN interfaces on this device.
+    static func localPrivateSubnetPrefixes() -> [String] {
+        var prefixes = Set<String>()
+        for ip in localPrivateIPs() {
+            let parts = ip.split(separator: ".")
+            if parts.count == 4 {
+                prefixes.insert("\(parts[0]).\(parts[1]).\(parts[2])")
+            }
         }
         return Array(prefixes)
     }

@@ -57,13 +57,19 @@ struct NowPlayingArtworkView: View {
                         .frame(width: size, height: size)
                         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 }
+            } else if let appId = np.appId, !appId.isEmpty {
+                AppBrandTileView(
+                    appId: appId,
+                    appName: np.appName ?? appId,
+                    size: size,
+                    cornerRadius: cornerRadius
+                )
             } else {
-                let symbol = np.appId.flatMap { AppIconLoader.builtInSymbols[$0] } ?? "tv"
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(Color.white.opacity(0.08))
                     .frame(width: size, height: size)
                     .overlay(
-                        Image(systemName: symbol)
+                        Image(systemName: "tv")
                             .font(.system(size: round(size * 0.42)))
                             .foregroundColor(.secondary)
                     )
