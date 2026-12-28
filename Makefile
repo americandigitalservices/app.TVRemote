@@ -87,4 +87,4 @@ release-publish: release publish
 
 ## Remove gitignored build artifacts and reset working tree to HEAD
 clean:
-	git clean -fXd && git reset --hard HEAD
+	git clean -ffXd && git reset --hard HEAD
