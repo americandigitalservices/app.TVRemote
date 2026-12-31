@@ -99,114 +99,125 @@ struct PowerButton: View {
     let onWake: () -> Void
     let onSleep: () -> Void
 
-    private let holdDuration: TimeInterval = 0.65
-
-    @State private var isPressing = false
-    @State private var isHovered = false
-    @State private var draggedOutside = false
-    @State private var didTriggerSleep = false
-    @State private var holdProgress: CGFloat = 0
-    @State private var feedbackColor: Color? = nil
-    @State private var holdTask: Task<Void, Never>?
+    @State private var hoveredSide: Side? = nil
+    @State private var flashedSide: Side? = nil
     @State private var flashTask: Task<Void, Never>?
 
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(feedbackColor?.opacity(0.28) ?? Color.white.opacity(isPressing ? 0.18 : (isHovered ? 0.14 : 0.08)))
-                .frame(width: diameter, height: diameter)
+    private enum Side {
+        case on
+        case off
+    }
 
-            Circle()
-                .trim(from: 0, to: holdProgress)
-                .stroke(Color.red.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .frame(width: diameter - 2, height: diameter - 2)
+    private var pillWidth: CGFloat {
+        max(diameter * 2.35, 68)
+    }
 
-            Image(systemName: "power")
-                .font(.system(size: diameter >= 36 ? 15 : (diameter > 30 ? 14 : 12), weight: .semibold))
-                .foregroundColor(iconColor)
+    private var borderTint: Color {
+        switch flashedSide {
+        case .on: return Color.green.opacity(0.85)
+        case .off: return Color.red.opacity(0.85)
+        case nil: return Color.white.opacity(0.14)
         }
-        .frame(width: diameter, height: diameter)
-        .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    let hitRect = CGRect(x: -6, y: -6, width: diameter + 12, height: diameter + 12)
-                    let inside = hitRect.contains(value.location)
+    }
 
-                    if !isPressing {
-                        guard inside else { return }
-                        isPressing = true
-                        draggedOutside = false
-                        didTriggerSleep = false
-                        withAnimation(.linear(duration: holdDuration)) {
-                            holdProgress = 1.0
-                        }
-                        holdTask?.cancel()
-                        holdTask = Task {
-                            try? await Task.sleep(nanoseconds: UInt64(holdDuration * 1_000_000_000))
-                            guard !Task.isCancelled else { return }
-                            await MainActor.run {
-                                didTriggerSleep = true
-                                PlatformHaptics.hold()
-                                flash(.red)
-                                onSleep()
-                            }
-                        }
-                    } else if !inside && !draggedOutside && !didTriggerSleep {
-                        draggedOutside = true
-                        holdTask?.cancel()
-                        holdTask = nil
-                        withAnimation(.easeOut(duration: 0.12)) {
-                            holdProgress = 0
-                        }
-                    }
+    var body: some View {
+        HStack(spacing: 0) {
+            // Left half: Wake / Power On
+            Button {
+                PlatformHaptics.tap()
+                triggerFlash(.on)
+                onWake()
+            } label: {
+                HStack(spacing: 2) {
+                    Image(systemName: "power")
+                        .font(.system(size: diameter >= 36 ? 11 : 10, weight: .bold))
+                    Text("On")
+                        .font(.system(size: diameter >= 36 ? 11 : 10, weight: .semibold))
                 }
-                .onEnded { value in
-                    holdTask?.cancel()
-                    holdTask = nil
-                    let hitRect = CGRect(x: -6, y: -6, width: diameter + 12, height: diameter + 12)
-                    let inside = hitRect.contains(value.location)
+                .foregroundColor(onForeground)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(onBackground)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                hoveredSide = hovering ? .on : (hoveredSide == .on ? nil : hoveredSide)
+            }
+            .accessibilityLabel("Power On")
+            .platformHelp("Wake / Power On TV")
 
-                    if isPressing && !didTriggerSleep && !draggedOutside && inside {
-                        flash(.green)
-                        onWake()
-                    }
+            Rectangle()
+                .fill(Color.white.opacity(0.14))
+                .frame(width: 1, height: diameter * 0.56)
 
-                    isPressing = false
-                    draggedOutside = false
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        holdProgress = 0
-                    }
+            // Right half: Sleep / Power Off
+            Button {
+                PlatformHaptics.hold()
+                triggerFlash(.off)
+                onSleep()
+            } label: {
+                HStack(spacing: 2) {
+                    Image(systemName: "power")
+                        .font(.system(size: diameter >= 36 ? 11 : 10, weight: .bold))
+                    Text("Off")
+                        .font(.system(size: diameter >= 36 ? 11 : 10, weight: .semibold))
                 }
+                .foregroundColor(offForeground)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(offBackground)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                hoveredSide = hovering ? .off : (hoveredSide == .off ? nil : hoveredSide)
+            }
+            .accessibilityLabel("Power Off")
+            .platformHelp("Sleep / Power Off TV")
+        }
+        .frame(width: pillWidth, height: diameter)
+        .background(Color.white.opacity(0.08))
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .stroke(borderTint, lineWidth: flashedSide != nil ? 1.5 : 1)
         )
-        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.16), value: flashedSide)
         .onDisappear {
-            holdTask?.cancel()
-            holdTask = nil
             flashTask?.cancel()
             flashTask = nil
         }
-        .accessibilityElement()
-        .accessibilityLabel("Power")
-        .accessibilityHint("Tap to wake TV, hold to sleep")
-        .accessibilityAddTraits(.isButton)
-        .platformHelp("Power (Click = Wake, Hold = Sleep)")
     }
 
-    private var iconColor: Color {
-        if let feedbackColor { return feedbackColor }
-        return isConnected ? .white : .secondary
+    private var onForeground: Color {
+        if flashedSide == .on { return .white }
+        return isConnected ? Color(red: 0.35, green: 0.90, blue: 0.55) : .secondary
     }
 
-    private func flash(_ color: Color) {
+    private var offForeground: Color {
+        if flashedSide == .off { return .white }
+        return isConnected ? Color(red: 0.98, green: 0.48, blue: 0.48) : .secondary
+    }
+
+    private var onBackground: Color {
+        if flashedSide == .on { return Color.green.opacity(0.55) }
+        if hoveredSide == .on { return Color.green.opacity(0.18) }
+        return Color.clear
+    }
+
+    private var offBackground: Color {
+        if flashedSide == .off { return Color.red.opacity(0.55) }
+        if hoveredSide == .off { return Color.red.opacity(0.18) }
+        return Color.clear
+    }
+
+    private func triggerFlash(_ side: Side) {
         flashTask?.cancel()
-        feedbackColor = color
+        flashedSide = side
         flashTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            try? await Task.sleep(nanoseconds: 550_000_000)
             guard !Task.isCancelled else { return }
-            if feedbackColor == color {
-                feedbackColor = nil
+            if flashedSide == side {
+                flashedSide = nil
             }
         }
     }
