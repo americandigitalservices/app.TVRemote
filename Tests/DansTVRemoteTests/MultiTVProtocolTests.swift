@@ -64,6 +64,27 @@ final class MultiTVProtocolTests: XCTestCase {
             XCTAssertEqual(Data(wol[offset..<(offset + 6)]), expectedMac)
         }
         XCTAssertNil(SamsungTVClient.buildWakeOnLANPacket(macAddress: "not-a-mac"))
+
+        // Installed apps parsing (with app_type for DEEP_LINK vs NATIVE_LAUNCH) & alternate Tizen IDs
+        let installedDict: [String: Any] = [
+            "event": "ed.installedApp.get",
+            "data": [
+                "data": [
+                    ["appId": "111299001912", "name": "YouTube", "app_type": 2],
+                    ["appId": "11101200001", "name": "Netflix", "app_type": 4],
+                ]
+            ]
+        ]
+        let parsedApps = SamsungTVClient.parseInstalledAppsWithTypes(installedDict)
+        XCTAssertEqual(parsedApps.apps.map(\.name), ["Netflix", "YouTube"])
+        XCTAssertEqual(parsedApps.appTypes["111299001912"], 2)
+        XCTAssertEqual(parsedApps.appTypes["11101200001"], 4)
+        XCTAssertEqual(SamsungTVClient.actionType(forAppType: 2), "DEEP_LINK")
+        XCTAssertEqual(SamsungTVClient.actionType(forAppType: 4), "NATIVE_LAUNCH")
+        XCTAssertTrue(SamsungTVClient.candidateAppIds(for: "3201907018807").contains("11101200001"))
+        XCTAssertTrue(SamsungTVClient.candidateAppIds(for: "111299001912").contains("9Ur5IzDKqV.TizenYouTube"))
+        let nativeLaunch = SamsungTVClient.makeLaunchPayload(appId: "11101200001", actionType: "NATIVE_LAUNCH")
+        XCTAssertTrue(nativeLaunch.contains("\"action_type\":\"NATIVE_LAUNCH\""))
     }
 
     func testSamsungLegacyHJSeriesDetectionCryptoAndCommandFraming() throws {

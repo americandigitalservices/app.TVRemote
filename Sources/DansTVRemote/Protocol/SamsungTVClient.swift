@@ -147,6 +147,7 @@ actor SamsungTVClient {
     private var webSocket: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var pendingAppsContinuation: CheckedContinuation<[TVApp], Never>?
+    private var appTypeById: [String: Int] = [:]
     private var onDisconnectHandler: (@Sendable () -> Void)?
     private var onTokenUpdatedHandler: (@Sendable (String) -> Void)?
     private var intentionalDisconnect = false
@@ -313,10 +314,13 @@ actor SamsungTVClient {
             return
         }
         if event == "ed.installedApp.get" {
-            let apps = Self.parseInstalledApps(dict)
+            let parsed = Self.parseInstalledAppsWithTypes(dict)
+            for (id, appType) in parsed.appTypes {
+                appTypeById[id] = appType
+            }
             if let cont = pendingAppsContinuation {
                 pendingAppsContinuation = nil
-                cont.resume(returning: apps)
+                cont.resume(returning: parsed.apps)
             }
         } else if event == "ms.channel.connect",
                   let data = dict["data"] as? [String: Any],
@@ -489,31 +493,147 @@ actor SamsungTVClient {
         TVApp(id: "3201611010983", name: "YouTube TV"),
     ]
 
-    func fetchApps() async -> [TVApp] {
-        guard let ws = webSocket, isConnected else {
-            return Self.curatedSamsungApps
+    /// Known alternate Samsung Tizen app IDs across 2016–2026 models & regional firmwares (e.g. TU690T).
+    private static let alternateAppIdsMap: [String: [String]] = [
+        "3201907018807": ["11101200001", "org.tizen.netflix-app"],
+        "11101200001": ["3201907018807", "org.tizen.netflix-app"],
+        "111299001912": ["9Ur5IzDKqV.TizenYouTube"],
+        "9Ur5IzDKqV.TizenYouTube": ["111299001912"],
+        "3201910019365": ["3201512006785"],
+        "3201512006785": ["3201910019365"],
+        "3202301029760": ["3201601007230"],
+        "3201601007230": ["3202301029760"],
+        "3201901017640": ["MCmYXNxgcu.DisneyPlus"],
+        "3201807016597": ["org.tizen.appletv"],
+    ]
+
+    static func candidateAppIds(for appId: String) -> [String] {
+        var ids = [appId]
+        for alt in alternateAppIdsMap[appId] ?? [] where !ids.contains(alt) {
+            ids.append(alt)
         }
-        let req: [String: Any] = [
+        return ids
+    }
+
+    static func actionType(forAppType appType: Int?) -> String {
+        switch appType {
+        case 2: return "DEEP_LINK"
+        case 4: return "NATIVE_LAUNCH"
+        default: return "DEEP_LINK"
+        }
+    }
+
+    static func makeLaunchPayload(appId: String, actionType: String = "DEEP_LINK") -> String {
+        let payload: [String: Any] = [
             "method": "ms.channel.emit",
             "params": [
-                "event": "ed.installedApp.get",
+                "event": "ed.apps.launch",
                 "to": "host",
+                "data": [
+                    "appId": appId,
+                    "action_type": actionType,
+                ]
             ]
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject: req),
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let str = String(data: data, encoding: .utf8) else {
-            return Self.curatedSamsungApps
+            return ""
         }
+        return str
+    }
 
-        let liveApps: [TVApp] = await withCheckedContinuation { cont in
-            self.pendingAppsContinuation = cont
-            Task {
-                try? await ws.send(.string(str))
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
-                self.timeoutPendingApps()
+    func fetchApps() async -> [TVApp] {
+        if let ws = webSocket, isConnected {
+            let req: [String: Any] = [
+                "method": "ms.channel.emit",
+                "params": [
+                    "event": "ed.installedApp.get",
+                    "to": "host",
+                ]
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: req),
+               let str = String(data: data, encoding: .utf8) {
+                let liveApps: [TVApp] = await withCheckedContinuation { cont in
+                    self.pendingAppsContinuation = cont
+                    Task {
+                        try? await ws.send(.string(str))
+                        try? await Task.sleep(nanoseconds: 2_500_000_000)
+                        self.timeoutPendingApps()
+                    }
+                }
+                if !liveApps.isEmpty {
+                    return liveApps
+                }
             }
         }
-        return liveApps.isEmpty ? Self.curatedSamsungApps : liveApps
+
+        // Probe curated apps + alternate IDs via REST GET :8001/:8002 for TVs (e.g. TU690T)
+        // whose firmware blocks or returns empty for WebSocket ed.installedApp.get.
+        let probed = await probeInstalledCuratedApps()
+        return probed.isEmpty ? Self.curatedSamsungApps : probed
+    }
+
+    private func probeInstalledCuratedApps() async -> [TVApp] {
+        let host = self.host
+        return await withTaskGroup(of: (Int, TVApp?).self) { group in
+            for (idx, app) in Self.curatedSamsungApps.enumerated() {
+                group.addTask {
+                    for candidateId in Self.candidateAppIds(for: app.id) {
+                        if await Self.isAppInstalledViaRest(host: host, appId: candidateId) {
+                            return (idx, TVApp(id: candidateId, name: app.name))
+                        }
+                    }
+                    return (idx, nil)
+                }
+            }
+            var found: [(Int, TVApp)] = []
+            for await (idx, app) in group {
+                if let app { found.append((idx, app)) }
+            }
+            return found.sorted { $0.0 < $1.0 }.map { $0.1 }
+        }
+    }
+
+    private static func isAppInstalledViaRest(host: String, appId: String) async -> Bool {
+        let delegate = LocalLANTrustDelegate()
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 2.0
+        config.timeoutIntervalForResource = 2.5
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        for urlStr in ["http://\(host):8001/api/v2/applications/\(appId)", "https://\(host):8002/api/v2/applications/\(appId)"] {
+            guard let url = URL(string: urlStr) else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            if let (_, resp) = try? await session.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func launchViaRest(host: String, appId: String) async -> Bool {
+        let delegate = LocalLANTrustDelegate()
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 3.0
+        config.timeoutIntervalForResource = 3.5
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        for urlStr in ["http://\(host):8001/api/v2/applications/\(appId)", "https://\(host):8002/api/v2/applications/\(appId)"] {
+            guard let url = URL(string: urlStr) else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.httpBody = Data()
+            req.setValue("0", forHTTPHeaderField: "Content-Length")
+            if let (_, resp) = try? await session.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode) {
+                return true
+            }
+        }
+        return false
     }
 
     private func timeoutPendingApps() {
@@ -524,39 +644,30 @@ actor SamsungTVClient {
     }
 
     func launchApp(appId: String) async throws {
-        // Primary: REST POST to port 8001 (fast and reliable on 2018+ Tizen TVs)
-        if let url = URL(string: "http://\(host):8001/api/v2/applications/\(appId)") {
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 3.0
-            let config = URLSessionConfiguration.ephemeral
-            let restSession = URLSession(configuration: config)
-            defer { restSession.invalidateAndCancel() }
-            if let (_, resp) = try? await restSession.data(for: req),
-               let http = resp as? HTTPURLResponse,
-               (200...299).contains(http.statusCode) {
+        // Primary: SmartView REST POST to :8001 (and :8002 HTTPS fallback) across primary + alternate Tizen IDs
+        for candidate in Self.candidateAppIds(for: appId) {
+            if await Self.launchViaRest(host: host, appId: candidate) {
                 return
             }
         }
 
-        // Fallback: WebSocket ed.apps.launch
+        // Fallback: WebSocket ed.apps.launch using TV-reported app_type (DEEP_LINK vs NATIVE_LAUNCH)
         guard let ws = webSocket, isConnected else {
             throw SamsungTVError.notConnected
         }
-        let payload: [String: Any] = [
-            "method": "ms.channel.emit",
-            "params": [
-                "event": "ed.apps.launch",
-                "to": "host",
-                "data": [
-                    "appId": appId,
-                    "action_type": "DEEP_LINK",
-                ]
-            ]
-        ]
-        if let data = try? JSONSerialization.data(withJSONObject: payload),
-           let str = String(data: data, encoding: .utf8) {
-            try await ws.send(.string(str))
+        if let knownType = appTypeById[appId] {
+            let str = Self.makeLaunchPayload(appId: appId, actionType: Self.actionType(forAppType: knownType))
+            if !str.isEmpty {
+                try await ws.send(.string(str))
+            }
+        } else {
+            for actionType in ["DEEP_LINK", "NATIVE_LAUNCH"] {
+                let str = Self.makeLaunchPayload(appId: appId, actionType: actionType)
+                if !str.isEmpty {
+                    try await ws.send(.string(str))
+                }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
         }
     }
 
@@ -630,12 +741,13 @@ actor SamsungTVClient {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    private static func parseInstalledApps(_ dict: [String: Any]) -> [TVApp] {
+    static func parseInstalledAppsWithTypes(_ dict: [String: Any]) -> (apps: [TVApp], appTypes: [String: Int]) {
         guard let data = dict["data"] as? [String: Any],
               let list = data["data"] as? [[String: Any]] else {
-            return []
+            return ([], [:])
         }
         var apps: [TVApp] = []
+        var appTypes: [String: Int] = [:]
         var seen = Set<String>()
         for entry in list {
             guard let appId = entry["appId"] as? String, !appId.isEmpty,
@@ -644,8 +756,15 @@ actor SamsungTVClient {
                 continue
             }
             seen.insert(appId)
+            if let appType = entry["app_type"] as? Int {
+                appTypes[appId] = appType
+            }
             apps.append(TVApp(id: appId, name: name))
         }
-        return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return (apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }, appTypes)
+    }
+
+    private static func parseInstalledApps(_ dict: [String: Any]) -> [TVApp] {
+        parseInstalledAppsWithTypes(dict).apps
     }
 }
