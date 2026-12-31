@@ -563,6 +563,60 @@ final class ProtocolAndStateTests: XCTestCase {
         XCTAssertFalse(DeviceDiscovery.isExcludedAutoScanHost("192.168.1.50", localIPs: ["192.168.1.42"]))
     }
 
+    func testWatchSyncPayloadRoundTripAndCrownVolumeAccumulator() {
+        let snapshot = WatchRemoteSnapshot(
+            connectedDeviceId: "atv-living",
+            connectedDeviceName: "Living Room TV",
+            connectedPlatformBadge: "Apple TV",
+            linkedAudioName: "Sonos Arc",
+            isDemoMode: false,
+            nowPlaying: WatchNowPlayingSummary(
+                title: "Dune: Part Two",
+                subtitle: "Apple TV",
+                appName: "Apple TV",
+                stateLabel: "Playing",
+                isPlaying: true,
+                isActive: false
+            ),
+            devices: [
+                WatchDeviceSummary(
+                    id: "atv-living",
+                    name: "Living Room TV",
+                    platformBadge: "Apple TV",
+                    symbolName: "appletv.fill",
+                    isAudioDevice: false,
+                    isConnected: true,
+                    isPaired: true
+                ),
+                WatchDeviceSummary(
+                    id: "sonos-arc",
+                    name: "Sonos Arc",
+                    platformBadge: "Sonos",
+                    symbolName: "homepod.fill",
+                    isAudioDevice: true,
+                    isConnected: false,
+                    isPaired: true
+                ),
+            ],
+            apps: [WatchAppSummary(id: "com.netflix.Netflix", name: "Netflix")],
+            updatedAt: 1_767_100_000
+        )
+        let dict = snapshot.toContextDictionary()
+        let decoded = WatchRemoteSnapshot.from(dictionary: dict)
+        XCTAssertEqual(decoded, snapshot)
+
+        let cmd = WatchCommandMessage(kind: .command, value: "volume_up")
+        XCTAssertEqual(WatchCommandMessage.from(dictionary: cmd.toDictionary()), cmd)
+
+        var crown = WatchCrownStepAccumulator(initialValue: 0, stepThreshold: 1.0)
+        XCTAssertEqual(crown.consume(newValue: 0.4), 0)
+        XCTAssertEqual(crown.consume(newValue: 1.1), 1)
+        XCTAssertEqual(crown.consume(newValue: 1.6), 0)
+        XCTAssertEqual(crown.consume(newValue: -0.2), -1)
+        // Fast spin is clamped to +3 steps per tick
+        XCTAssertEqual(crown.consume(newValue: 12.0), 3)
+    }
+
     func testIOSRemoteLayoutMetricsScaleUpForLargerPhonesAndFitKeyboard() {
         let se = RemoteLayoutMetrics.forIOS(availableWidth: 339, availableHeight: 627)
         let standard = RemoteLayoutMetrics.forIOS(availableWidth: 357, availableHeight: 739)

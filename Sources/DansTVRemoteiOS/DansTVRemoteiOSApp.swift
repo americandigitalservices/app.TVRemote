@@ -8,6 +8,9 @@ struct DansTVRemoteiOSApp: App {
         WindowGroup {
             RemoteView(controller: controller)
                 .preferredColorScheme(.dark)
+                .onAppear {
+                    WatchSessionBridge.shared.attach(to: controller)
+                }
         }
     }
 }
