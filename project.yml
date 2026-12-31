@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     macOS: "14.0"
     iOS: "17.0"
+    watchOS: "10.0"
   xcodeVersion: "27.2"
 
 packages:
@@ -18,8 +19,8 @@ settings:
     CODE_SIGN_IDENTITY: "Apple Development"
     SWIFT_VERSION: "5.9"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    MARKETING_VERSION: "1.15.8"
-    CURRENT_PROJECT_VERSION: "11508"
+    MARKETING_VERSION: "1.16.0"
+    CURRENT_PROJECT_VERSION: "11600"
     DEAD_CODE_STRIPPING: YES
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -87,6 +88,7 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - path: Tests/DansTVRemoteTests
+      - path: Sources/DansTVRemoteWatchShared
     dependencies:
       - target: DansTVRemote
     settings:
@@ -111,8 +113,12 @@ targets:
           - Updater/**
           - Views/RemoteWindowBridge.swift
       - path: Sources/DansTVRemoteiOS
+      - path: Sources/DansTVRemoteWatchShared
       - path: Resources/Assets.xcassets
       - path: Resources/PrivacyInfo.xcprivacy
+    dependencies:
+      - target: DansTVRemoteWatch
+        embed: true
     entitlements:
       path: Resources/DansTVRemoteiOS.entitlements
     info:
@@ -156,4 +162,62 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    scheme: {}
+
+  DansTVRemoteWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: Sources/DansTVRemoteWatch
+      - path: Sources/DansTVRemoteWatchShared
+      - path: Resources/Assets.xcassets
+      - path: Resources/PrivacyInfo.xcprivacy
+    dependencies:
+      - target: DansTVRemoteWatchWidgets
+        embed: true
+    info:
+      path: Resources/Info-Watch.plist
+      properties:
+        CFBundleDisplayName: Dan's TV Remote
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.americandigitalservices.DansTVRemote
+    settings:
+      base:
+        PRODUCT_NAME: DansTVRemoteWatch
+        PRODUCT_BUNDLE_IDENTIFIER: com.americandigitalservices.DansTVRemote.watchkitapp
+        DEVELOPMENT_TEAM: 9ZXF22A8H2
+        CODE_SIGN_STYLE: Automatic
+        WATCHOS_DEPLOYMENT_TARGET: "10.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+    scheme: {}
+
+  DansTVRemoteWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: Sources/DansTVRemoteWatchWidgets
+      - path: Resources/PrivacyInfo.xcprivacy
+    info:
+      path: Resources/Info-WatchWidgets.plist
+      properties:
+        CFBundleDisplayName: TV Remote Complications
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_NAME: DansTVRemoteWatchWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.americandigitalservices.DansTVRemote.watchkitapp.widgets
+        DEVELOPMENT_TEAM: 9ZXF22A8H2
+        CODE_SIGN_STYLE: Automatic
+        WATCHOS_DEPLOYMENT_TARGET: "10.0"
+        SKIP_INSTALL: YES
     scheme: {}
