@@ -5,12 +5,26 @@
 <h1 align="center">Dan's TV Remote</h1>
 
 <p align="center">
-  A fast, <strong>100% pure native Swift</strong> universal Wi-Fi TV remote for <strong>macOS, iPhone, and iPad</strong> — zero third-party protocol dependencies, zero ads, zero tracking, controlling 13 smart TV ecosystems (15 local protocols) directly over your local network.
+  <a href="https://danstvremote.app"><strong>Website: danstvremote.app</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/americandigitalservices/app.TVRemote/releases/latest"><strong>macOS Direct DMG</strong></a> &nbsp;·&nbsp;
+  <a href="https://play.google.com/store/apps/details?id=com.americandigitalservices.DansTVRemote"><strong>Android on Google Play</strong></a>
 </p>
 
 <p align="center">
-  Also available for Android phones &amp; tablets: <a href="https://github.com/americandigitalservices/app.TVRemoteAndroid"><strong>Dan's TV Remote for Android</strong></a> (native Kotlin &amp; Jetpack Compose)
+  A fast, <strong>100% pure native Swift</strong> universal Wi-Fi TV remote for <strong>macOS, iPhone, iPad, and Apple Watch</strong> — zero third-party protocol dependencies, zero ads, zero tracking, controlling 13 smart TV ecosystems and 6 audio/AVR brands directly over your local network.
 </p>
+
+<p align="center">
+  Also available for Android phones, tablets &amp; Wear OS watches: <a href="https://github.com/americandigitalservices/app.TVRemoteAndroid"><strong>Dan's TV Remote for Android</strong></a> (native Kotlin &amp; Jetpack Compose)
+</p>
+
+---
+
+## Why I Built This
+
+I'm [Dan Horning](https://danhorning.com), owner of [American Digital Services](https://americandigitalservices.com), and I've worked in technology, church media, and live sound production for many years. Every sanctuary, lobby, green room, and office I step into runs a different mix of TVs, streaming boxes, and audio receivers—and controlling Apple TVs from Android was practically nonexistent.
+
+I originally tried **ItsyTV** (a great tool), but network quirks kept it from working across all of my Apple TVs. What began as wanting to build on that idea grew into **Dan's TV Remote**: one fast, private, local Wi-Fi remote across Apple and Android phones, tablets, desktops, and watches—built to make tech directors' and media teams' lives easier, and everyone else's at home too.
 
 ---
 

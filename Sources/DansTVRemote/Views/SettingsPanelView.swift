@@ -28,6 +28,9 @@ enum SettingsPanelTab: String, CaseIterable, Identifiable {
 enum AppInfoMetadata {
     static let appName = "Dan's TV Remote"
     static let organization = "American Digital Services"
+    static let websiteURL = URL(string: "https://danstvremote.app")!
+    static let authorURL = URL(string: "https://danhorning.com")!
+    static let organizationURL = URL(string: "https://americandigitalservices.com")!
     static let githubURL = URL(string: "https://github.com/americandigitalservices/app.TVRemote")!
     static let releasesURL = URL(string: "https://github.com/americandigitalservices/app.TVRemote/releases")!
     static let issuesURL = URL(string: "https://github.com/americandigitalservices/app.TVRemote/issues")!
@@ -456,7 +459,7 @@ struct SettingsPanelView: View {
                     .background(Color.white.opacity(0.08))
                     .clipShape(Capsule())
 
-                Text("A fast, pure native Swift universal Wi-Fi TV remote for macOS, iPhone, and iPad. 100% local & private — no accounts, no cloud relay, no analytics, and no ads.")
+                Text("A fast, pure native Swift universal Wi-Fi TV remote for macOS, iPhone, iPad, and Apple Watch — built by a church media & AV tech director for multi-brand venues and homes. 100% local & private, zero ads.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -481,6 +484,13 @@ struct SettingsPanelView: View {
 
             settingsCard(title: "Links & Source", icon: "link") {
                 VStack(spacing: 8) {
+                    aboutLinkRow(
+                        title: "Website",
+                        subtitle: "danstvremote.app",
+                        icon: "globe",
+                        url: AppInfoMetadata.websiteURL
+                    )
+                    Divider().background(Color.white.opacity(0.08))
                     aboutLinkRow(
                         title: "GitHub Repository",
                         subtitle: "americandigitalservices/app.TVRemote",
@@ -508,10 +518,17 @@ struct SettingsPanelView: View {
                         icon: "hand.raised.fill",
                         url: AppInfoMetadata.privacyURL
                     )
+                    Divider().background(Color.white.opacity(0.08))
+                    aboutLinkRow(
+                        title: "Built by Dan Horning",
+                        subtitle: "danhorning.com • americandigitalservices.com",
+                        icon: "person.fill",
+                        url: AppInfoMetadata.authorURL
+                    )
                 }
             }
 
-            Text("Built by \(AppInfoMetadata.organization)")
+            Text("© 2026 \(AppInfoMetadata.organization)")
                 .font(.caption2)
                 .foregroundColor(.secondary.opacity(0.8))
                 .padding(.top, 2)
